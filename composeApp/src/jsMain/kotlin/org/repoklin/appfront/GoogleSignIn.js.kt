@@ -6,21 +6,17 @@ import kotlin.js.JsNonModule
 
 @JsModule("firebase/app")
 @JsNonModule
-private external fun initializeApp(options: dynamic): dynamic
-
-@JsModule("firebase/auth")
-@JsNonModule
-private external fun getAuth(app: dynamic): dynamic
-
-@JsModule("firebase/auth")
-@JsNonModule
-private external class GoogleAuthProvider {
-    constructor()
+private external object FirebaseAppModule {
+    fun initializeApp(options: dynamic): dynamic
 }
 
 @JsModule("firebase/auth")
 @JsNonModule
-private external fun signInWithPopup(auth: dynamic, provider: GoogleAuthProvider): dynamic
+private external object FirebaseAuthModule {
+    val GoogleAuthProvider: dynamic
+    fun getAuth(app: dynamic): dynamic
+    fun signInWithPopup(auth: dynamic, provider: dynamic): dynamic
+}
 
 private val firebaseApp by lazy {
     val options = js("({})")
@@ -28,13 +24,14 @@ private val firebaseApp by lazy {
     options.authDomain = FirebaseConfig.AUTH_DOMAIN
     options.projectId = FirebaseConfig.PROJECT_ID
     options.appId = FirebaseConfig.APP_ID
-    initializeApp(options)
+    FirebaseAppModule.initializeApp(options)
 }
 
 actual suspend fun signInWithGoogle(): Result<GoogleIdentity> = suspendCoroutine { continuation ->
-    val auth = getAuth(firebaseApp)
-    val provider = GoogleAuthProvider()
-    signInWithPopup(auth, provider)
+    val auth = FirebaseAuthModule.getAuth(firebaseApp)
+    val providerConstructor = FirebaseAuthModule.GoogleAuthProvider
+    val provider = js("new providerConstructor()")
+    FirebaseAuthModule.signInWithPopup(auth, provider)
         .then({ credential: dynamic ->
             val user = credential.user
             val email = user.email as? String
