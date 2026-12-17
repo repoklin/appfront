@@ -1,76 +1,41 @@
-This is a Kotlin Multiplatform project targeting Android, iOS, Web, Desktop (JVM).
+# Kripta frontend
 
-* [/composeApp](./composeApp/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./composeApp/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./composeApp/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./composeApp/src/jvmMain/kotlin)
-    folder is the appropriate location.
+This submodule contains the Compose Multiplatform client. The root repository
+includes it as the `appfront` Git submodule; changes here must be committed and
+merged in the frontend repository before updating the root submodule pointer.
 
-* [/iosApp](./iosApp/iosApp) contains iOS applications. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+## Google sign-in
 
-### Build and Run Android Application
+The browser client signs in through Firebase Authentication with the Google
+provider, then exchanges the Firebase ID token with `srvback` at
+`POST /api/auth/firebase`. Enable Google as a sign-in provider in Firebase
+Console and authorize `localhost` (plus any deployed web hostname).
 
-To build and run the development version of the Android app, use the run configuration from the run widget
-in your IDE’s toolbar or build it directly from the terminal:
-- on macOS/Linux
-  ```shell
-  ./gradlew :composeApp:assembleDebug
-  ```
-- on Windows
-  ```shell
-  .\gradlew.bat :composeApp:assembleDebug
-  ```
+The web build reads its public Firebase client configuration from
+`FirebaseConfig.kt`. API keys in browser code identify the Firebase project;
+restrict them by allowed APIs and web referrers in Google Cloud Console.
 
-### Build and Run Desktop (JVM) Application
+Google sign-in is currently implemented for the Kotlin/JS browser target.
+Android, iOS, desktop, and Kotlin/Wasm builds keep the shared UI compilable but
+report that this sign-in adapter is web-only.
 
-To build and run the development version of the desktop app, use the run configuration from the run widget
-in your IDE’s toolbar or run it directly from the terminal:
-- on macOS/Linux
-  ```shell
-  ./gradlew :composeApp:run
-  ```
-- on Windows
-  ```shell
-  .\gradlew.bat :composeApp:run
-  ```
+## Build and run
 
-### Build and Run Web Application
+From this directory:
 
-To build and run the development version of the web app, use the run configuration from the run widget
-in your IDE's toolbar or run it directly from the terminal:
-- for the Wasm target (faster, modern browsers):
-  - on macOS/Linux
-    ```shell
-    ./gradlew :composeApp:wasmJsBrowserDevelopmentRun
-    ```
-  - on Windows
-    ```shell
-    .\gradlew.bat :composeApp:wasmJsBrowserDevelopmentRun
-    ```
-- for the JS target (slower, supports older browsers):
-  - on macOS/Linux
-    ```shell
-    ./gradlew :composeApp:jsBrowserDevelopmentRun
-    ```
-  - on Windows
-    ```shell
-    .\gradlew.bat :composeApp:jsBrowserDevelopmentRun
-    ```
+```sh
+./gradlew :composeApp:jvmTest
+./gradlew :composeApp:jsBrowserProductionWebpack
+./gradlew :composeApp:assembleDebug
+```
 
-### Build and Run iOS Application
+The root Docker Compose configuration builds the browser bundle and serves it
+on host port 80. For the complete local stack, environment setup, and
+submodule workflow, see the root [`README.md`](../README.md).
 
-To build and run the development version of the iOS app, use the run configuration from the run widget
-in your IDE’s toolbar or open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+## Source sets
 
----
-
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html),
-[Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform/#compose-multiplatform),
-[Kotlin/Wasm](https://kotl.in/wasm/)…
-
-We would appreciate your feedback on Compose/Web and Kotlin/Wasm in the public Slack channel [#compose-web](https://slack-chats.kotlinlang.org/c/compose-web).
-If you face any issues, please report them on [YouTrack](https://youtrack.jetbrains.com/newIssue?project=CMP).
+- `composeApp/src/commonMain`: shared UI, data models, and API client.
+- `composeApp/src/jsMain`: browser Firebase/Google authentication and HTTP.
+- `composeApp/src/androidMain`, `iosMain`, `jvmMain`, and `wasmJsMain`:
+  platform-specific entry points and adapters.
