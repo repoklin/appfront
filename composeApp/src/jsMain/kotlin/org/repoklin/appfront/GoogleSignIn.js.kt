@@ -16,6 +16,7 @@ private external object FirebaseAuthModule {
     val GoogleAuthProvider: dynamic
     fun getAuth(app: dynamic): dynamic
     fun signInWithPopup(auth: dynamic, provider: dynamic): dynamic
+    fun signOut(auth: dynamic): dynamic
 }
 
 private val firebaseApp by lazy {
@@ -27,7 +28,7 @@ private val firebaseApp by lazy {
     FirebaseAppModule.initializeApp(options)
 }
 
-actual suspend fun signInWithGoogle(): Result<GoogleIdentity> = suspendCoroutine { continuation ->
+actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> = suspendCoroutine { continuation ->
     val auth = FirebaseAuthModule.getAuth(firebaseApp)
     val providerConstructor = FirebaseAuthModule.GoogleAuthProvider
     val provider = js("new providerConstructor()")
@@ -53,5 +54,17 @@ actual suspend fun signInWithGoogle(): Result<GoogleIdentity> = suspendCoroutine
             continuation.resume(
                 Result.failure(IllegalStateException(error?.message?.toString() ?: "Falha ao autenticar com Google."))
             )
+        })
+}
+
+
+actual suspend fun signOutFromGoogle(context: Any?) = suspendCoroutine<Unit> { continuation ->
+    val auth = FirebaseAuthModule.getAuth(firebaseApp)
+    FirebaseAuthModule.signOut(auth)
+        .then({ _: dynamic -> continuation.resume(Unit) })
+        .catch({ error: dynamic ->
+            continuation.resumeWith(Result.failure(
+                IllegalStateException(error?.message?.toString() ?: "Could not sign out from Firebase.")
+            ))
         })
 }
