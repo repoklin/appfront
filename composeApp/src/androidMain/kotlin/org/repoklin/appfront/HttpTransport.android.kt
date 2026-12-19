@@ -5,6 +5,9 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.FirebaseAppCheck
+import kotlinx.coroutines.tasks.await
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -13,7 +16,8 @@ actual suspend fun executeHttpRequest(
     url: String,
     method: String,
     body: String?,
-    bearerToken: String?
+    bearerToken: String?,
+    appCheckToken: String?
 ): HttpResponseData = suspendCoroutine { cont ->
     thread(start = true) {
         var conn: HttpURLConnection? = null
@@ -25,6 +29,9 @@ actual suspend fun executeHttpRequest(
                 setRequestProperty("Content-Type", "application/json")
                 if (!bearerToken.isNullOrBlank()) {
                     setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+                if (!appCheckToken.isNullOrBlank()) {
+                    setRequestProperty("X-Firebase-AppCheck", appCheckToken)
                 }
                 if (body != null && (method == "POST" || method == "PUT")) {
                     doOutput = true
@@ -47,4 +54,9 @@ actual suspend fun executeHttpRequest(
             conn?.disconnect()
         }
     }
+}
+
+actual suspend fun getFirebaseAppCheckToken(): String {
+    val app = FirebaseApp.getInstance()
+    return FirebaseAppCheck.getInstance(app).getAppCheckToken(false).await().token
 }
