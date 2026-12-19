@@ -17,18 +17,16 @@ object VaultApiClient {
         val payload = SimpleJson.objectJson("idToken" to idToken)
         val res = executeHttpRequest(url = url, method = "POST", body = payload)
         if (res.statusCode !in 200..299) {
-            val parsed = SimpleJson.parseObject(res.body)
-            val err = parsed["error"]?.toString() ?: "Falha na autenticação Google (${res.statusCode})"
-            return Result.failure(IllegalStateException(err))
+            return Result.failure(IllegalStateException("Falha na validação da conta Google (${res.statusCode})"))
         }
         val data = SimpleJson.parseObject(res.body)
-        val token = data["token"]?.toString().orEmpty()
-        val userId = data["userId"]?.toString().orEmpty()
+        val uid = data["uid"]?.toString().orEmpty()
         val email = data["email"]?.toString().orEmpty()
-        if (token.isEmpty()) {
-            return Result.failure(IllegalStateException("Token não retornado pelo servidor"))
+        if (uid.isBlank()) {
+            return Result.failure(IllegalStateException("O servidor não retornou o UID Firebase verificado"))
         }
-        return Result.success(AuthSession(email = email, userId = userId, token = token, source = "srvback"))
+        // The Firebase ID token is the API bearer token. No second application JWT is issued.
+        return Result.success(AuthSession(email = email, userId = uid, token = idToken, source = "srvback"))
     }
 
     suspend fun fetchSrvbackVault(
