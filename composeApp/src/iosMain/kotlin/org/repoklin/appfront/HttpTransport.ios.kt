@@ -15,7 +15,8 @@ actual suspend fun executeHttpRequest(
     url: String,
     method: String,
     body: String?,
-    bearerToken: String?
+    bearerToken: String?,
+    appCheckToken: String?
 ): HttpResponseData = suspendCancellableCoroutine { continuation ->
     val nsUrl = NSURL.URLWithString(url)
     if (nsUrl == null) {
@@ -29,6 +30,9 @@ actual suspend fun executeHttpRequest(
         setValue("application/json", forHTTPHeaderField = "Content-Type")
         if (!bearerToken.isNullOrBlank()) {
             setValue("Bearer $bearerToken", forHTTPHeaderField = "Authorization")
+        }
+        if (!appCheckToken.isNullOrBlank()) {
+            setValue(appCheckToken, forHTTPHeaderField = "X-Firebase-AppCheck")
         }
         if (body != null && (method == "POST" || method == "PUT" || method == "PATCH")) {
             HTTPBody = NSString.create(string = body).dataUsingEncoding(NSUTF8StringEncoding)
