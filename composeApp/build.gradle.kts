@@ -20,6 +20,10 @@ kotlin {
     wasmJs { browser(); binaries.executable() }
 
     sourceSets {
+        iosMain.dependencies {
+            implementation("io.ktor:ktor-client-core:3.6.3")
+            implementation("io.ktor:ktor-client-darwin:3.6.3")
+        }
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
