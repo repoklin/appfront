@@ -1,5 +1,7 @@
 package org.repoklin.appfront
 
+data class DevicePairingCode(val code: String, val expiresAt: String)
+
 data class AuthSession(
     val email: String,
     val userId: String,
@@ -29,6 +31,125 @@ object VaultApiClient {
 
             // Firebase ID token remains the bearer token; no second application JWT is issued.
             AuthSession(email = email, userId = uid, token = idToken, source = "srvback")
+        }
+    }
+
+    /**
+     * Creates a five-minute, one-time encrypted vault-key transfer. The wrapping secret
+     * is returned only in the out-of-band pairing code and is never sent to the backend.
+     */
+    suspend fun createDevicePairingCode(
+        baseUrl: String,
+        token: String,
+        firebaseUid: String,
+        vaultKey: ByteArray
+    ): Result<DevicePairingCode> = runCatching {
+        require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+        require(token.isNotBlank()) { "Firebase ID token is required" }
+        require(vaultKey.size == 32) { "A 256-bit vault key is required" }
+
+        val transferId = VaultCrypto.generateEntryId()
+        val wrappingKey = dev.whyoleg.cryptography.random.CryptographyRandom.Default.nextBytes(32)
+        try {
+            val encrypted = VaultCrypto.encrypt(
+                keyBytes = wrappingKey,
+                plaintext = vaultKey,
+                firebaseUid = firebaseUid,
+                entryId = transferId
+            )
+            val body = SimpleJson.objectJson(
+                "id" to transferId,
+                "algorithm" to encrypted.algorithm,
+                "schemaVersion" to encrypted.schemaVersion,
+                "nonce" to VaultBase64.encode(encrypted.nonce),
+                "ciphertext" to VaultBase64.encode(encrypted.ciphertext)
+            )
+            val response = executeProtectedHttpRequest(
+                url = "${baseUrl.trimEnd('/')}/api/vault/key-transfers",
+                method = "POST",
+                body = body,
+                bearerToken = token
+            )
+            check(response.statusCode in 200..299) {
+                "Could not create device pairing code (${response.statusCode})"
+            }
+            val server = SimpleJson.parseObject(response.body)
+            check(server["id"]?.toString() == transferId) {
+                "Server returned a different transfer ID"
+            }
+            val expiresAt = server["expiresAt"]?.toString()
+                ?: error("Server did not return the transfer expiry time")
+            val keyPart = VaultBase64.encode(wrappingKey)
+                .trimEnd('=')
+                .replace('+', '-')
+                .replace('/', '_')
+            DevicePairingCode(
+                code = "KRIPTA1.$transferId.$keyPart",
+                expiresAt = expiresAt
+            )
+        } finally {
+            wrappingKey.fill(0)
+        }
+    }
+
+    /**
+     * Claims a one-time transfer using only the random transfer ID. The wrapping key
+     * stays in the pairing code, so the server cannot decrypt the transferred vault key.
+     */
+    suspend fun recoverVaultKey(
+        baseUrl: String,
+        token: String,
+        firebaseUid: String,
+        pairingCode: String
+    ): Result<ByteArray> = runCatching {
+        require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+        require(token.isNotBlank()) { "Firebase ID token is required" }
+
+        val parts = pairingCode.trim().split('.')
+        require(parts.size == 3 && parts[0] == "KRIPTA1") {
+            "Invalid pairing code format"
+        }
+        val transferId = parts[1]
+        require(transferId.matches(Regex("[a-f0-9]{32}"))) { "Invalid pairing transfer ID" }
+        val keyPart = parts[2]
+        require(keyPart.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid pairing secret" }
+        val normalizedKey = keyPart.replace('-', '+').replace('_', '/') + "="
+        val wrappingKey = VaultBase64.decode(normalizedKey)
+        require(wrappingKey.size == 32) { "Invalid pairing secret length" }
+
+        try {
+            val response = executeProtectedHttpRequest(
+                url = "${baseUrl.trimEnd('/')}/api/vault/key-transfers/$transferId/claim",
+                method = "POST",
+                bearerToken = token
+            )
+            check(response.statusCode in 200..299) {
+                "Pairing code is invalid, expired, or already used (${response.statusCode})"
+            }
+            val server = SimpleJson.parseObject(response.body)
+            check(server["id"]?.toString() == transferId) {
+                "Server returned a different transfer ID"
+            }
+            val payload = VaultCrypto.EncryptedPayload(
+                algorithm = server["algorithm"]?.toString()
+                    ?: error("Transfer response is missing its encryption algorithm"),
+                schemaVersion = server["schemaVersion"]?.toString()?.toIntOrNull()
+                    ?: error("Transfer response is missing its schema version"),
+                nonce = VaultBase64.decode(
+                    server["nonce"]?.toString() ?: error("Transfer response is missing its nonce")
+                ),
+                ciphertext = VaultBase64.decode(
+                    server["ciphertext"]?.toString() ?: error("Transfer response is missing its ciphertext")
+                )
+            )
+            VaultCrypto.decrypt(
+                keyBytes = wrappingKey,
+                payload = payload,
+                firebaseUid = firebaseUid,
+                entryId = transferId
+            )
+        } finally {
+            wrappingKey.fill(0)
         }
     }
 
