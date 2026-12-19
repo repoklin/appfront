@@ -16,9 +16,13 @@ import kotlinx.coroutines.tasks.await
 
 private fun firebaseApp(activity: Activity): FirebaseApp =
     runCatching { FirebaseApp.getInstance() }.getOrElse {
+        val androidAppId = BuildConfig.FIREBASE_ANDROID_APP_ID
+        require(androidAppId.isNotBlank()) {
+            "Set FIREBASE_ANDROID_APP_ID to the Android App ID from the Firebase console."
+        }
         val options = FirebaseOptions.Builder()
             .setApiKey(FirebaseConfig.API_KEY)
-            .setApplicationId(FirebaseConfig.APP_ID)
+            .setApplicationId(androidAppId)
             .setProjectId(FirebaseConfig.PROJECT_ID)
             .build()
         FirebaseApp.initializeApp(activity.applicationContext, options)
