@@ -125,7 +125,52 @@ actual suspend fun getFirebaseAppCheckToken(): String = suspendCoroutine { conti
         FirebaseConfig.AUTH_DOMAIN,
         FirebaseConfig.PROJECT_ID,
         FirebaseConfig.APP_ID,
-        FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY,
+        browserAppCheckSiteKey().ifBlank { FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY },
+        onSuccess = { continuation.resume(it) },
+        onFailure = { continuation.resumeWithException(IllegalStateException(it)) }
+    )
+}
+
+
+@JsFun("() => { const c = window.KRIPTA_CONFIG || {}; return c.apiBaseUrl || window.location.origin; }")
+private external fun wasmBackendBaseUrl(): String
+
+@JsFun("() => { const c = window.KRIPTA_CONFIG || {}; return c.appCheckRecaptchaSiteKey || ''; }")
+private external fun wasmBrowserAppCheckSiteKey(): String
+
+@JsFun("""
+(apiKey, authDomain, projectId, appId, onSuccess, onFailure) => {
+    (async () => {
+        const appModule = await import('firebase/app');
+        const authModule = await import('firebase/auth');
+        const app = appModule.getApps().find(item => item.name === '[DEFAULT]')
+            || appModule.initializeApp({ apiKey, authDomain, projectId, appId });
+        const user = authModule.getAuth(app).currentUser;
+        if (!user) throw new Error('No signed-in Google/Firebase user. Sign in again.');
+        const idToken = await user.getIdToken(false);
+        if (!idToken) throw new Error('Firebase did not return a refreshed ID token.');
+        onSuccess(idToken);
+    })().catch(error => onFailure(String(error && error.message ? error.message : error)));
+}
+""")
+private external fun startWasmRefreshFirebaseIdToken(
+    apiKey: String,
+    authDomain: String,
+    projectId: String,
+    appId: String,
+    onSuccess: (String) -> Unit,
+    onFailure: (String) -> Unit
+)
+
+actual fun defaultBackendBaseUrl(): String = wasmBackendBaseUrl().trimEnd('/')
+actual fun browserAppCheckSiteKey(): String = wasmBrowserAppCheckSiteKey()
+
+actual suspend fun getCurrentFirebaseIdToken(): String = suspendCoroutine { continuation ->
+    startWasmRefreshFirebaseIdToken(
+        FirebaseConfig.API_KEY,
+        FirebaseConfig.AUTH_DOMAIN,
+        FirebaseConfig.PROJECT_ID,
+        FirebaseConfig.APP_ID,
         onSuccess = { continuation.resume(it) },
         onFailure = { continuation.resumeWithException(IllegalStateException(it)) }
     )
