@@ -68,7 +68,7 @@ android {
         val webClientId = providers.gradleProperty("firebaseWebClientId")
             .orElse(providers.environmentVariable("FIREBASE_WEB_CLIENT_ID"))
             .getOrElse("")
-        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\\"$webClientId\\"")
+        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$webClientId\")
     }
     buildFeatures { buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
