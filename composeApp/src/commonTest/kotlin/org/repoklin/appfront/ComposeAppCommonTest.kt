@@ -64,11 +64,13 @@ class ComposeAppCommonTest {
     @Test
     fun vaultEncryptionRejectsWrongKeyAndUnsupportedVersion() {
         val key = VaultCrypto.generateVaultKey()
-        val encrypted = VaultCrypto.encrypt(key, "secret".encodeToByteArray(), "uid", VaultCrypto.generateEntryId())
+        val uid = "firebase-user-123"
+        val entryId = VaultCrypto.generateEntryId()
+        val encrypted = VaultCrypto.encrypt(key, "secret".encodeToByteArray(), uid, entryId)
         val wrongKey = VaultCrypto.generateVaultKey()
-        assertFails { VaultCrypto.decrypt(wrongKey, encrypted, "uid", VaultCrypto.generateEntryId()) }
+        assertFails { VaultCrypto.decrypt(wrongKey, encrypted, uid, entryId) }
         assertFailsWith<IllegalArgumentException> {
-            VaultCrypto.decrypt(key, encrypted.copy(schemaVersion = 99), "uid", VaultCrypto.generateEntryId())
+            VaultCrypto.decrypt(key, encrypted.copy(schemaVersion = 99), uid, entryId)
         }
     }
 
