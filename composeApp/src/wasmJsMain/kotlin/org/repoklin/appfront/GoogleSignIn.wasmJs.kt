@@ -6,7 +6,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 import kotlin.js.ExperimentalWasmJsInterop
-import kotlin.js.JsFun
+import kotlin.JsFun
 
 @JsFun("""
 (apiKey, authDomain, projectId, appId, onSuccess, onFailure) => {
@@ -25,16 +25,14 @@ import kotlin.js.JsFun
     })().catch(error => onFailure(String(error && error.message ? error.message : error)));
 }
 """)
-private fun startWasmGoogleSignIn(
+private external fun startWasmGoogleSignIn(
     apiKey: String,
     authDomain: String,
     projectId: String,
     appId: String,
     onSuccess: (String) -> Unit,
     onFailure: (String) -> Unit
-) {
-    error("JavaScript implementation is provided by @JsFun.")
-}
+)
 
 @JsFun("""
 (apiKey, authDomain, projectId, appId, onSuccess, onFailure) => {
@@ -49,16 +47,14 @@ private fun startWasmGoogleSignIn(
     })().catch(error => onFailure(String(error && error.message ? error.message : error)));
 }
 """)
-private fun startWasmFirebaseSignOut(
+private external fun startWasmFirebaseSignOut(
     apiKey: String,
     authDomain: String,
     projectId: String,
     appId: String,
     onSuccess: (String) -> Unit,
     onFailure: (String) -> Unit
-) {
-    error("JavaScript implementation is provided by @JsFun.")
-}
+)
 
 actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> = runCatching {
     val json = suspendCoroutine<String> { continuation ->
@@ -113,7 +109,7 @@ actual suspend fun signOutFromGoogle(context: Any?) {
     })().catch(error => onFailure(String(error && error.message ? error.message : error)));
 }
 """)
-private fun startWasmAppCheckToken(
+private external fun startWasmAppCheckToken(
     apiKey: String,
     authDomain: String,
     projectId: String,
@@ -121,9 +117,7 @@ private fun startWasmAppCheckToken(
     siteKey: String,
     onSuccess: (String) -> Unit,
     onFailure: (String) -> Unit
-) {
-    error("JavaScript implementation is supplied by @JsFun.")
-}
+)
 
 actual suspend fun getFirebaseAppCheckToken(): String = suspendCoroutine { continuation ->
     startWasmAppCheckToken(
