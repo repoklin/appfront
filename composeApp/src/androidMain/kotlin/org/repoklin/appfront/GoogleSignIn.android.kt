@@ -10,12 +10,15 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.tasks.await
 
-private fun firebaseApp(activity: Activity): FirebaseApp =
-    runCatching { FirebaseApp.getInstance() }.getOrElse {
+private fun firebaseApp(activity: Activity): FirebaseApp {
+    val app = runCatching { FirebaseApp.getInstance() }.getOrElse {
         val androidAppId = BuildConfig.FIREBASE_ANDROID_APP_ID
         require(androidAppId.isNotBlank()) {
             "Set FIREBASE_ANDROID_APP_ID to the Android App ID from the Firebase console."
@@ -28,6 +31,15 @@ private fun firebaseApp(activity: Activity): FirebaseApp =
         FirebaseApp.initializeApp(activity.applicationContext, options)
             ?: error("Could not initialize Firebase. Check the Android Firebase configuration.")
     }
+
+    // Debug provider is allowed only in debug builds. Release always uses Play Integrity.
+    val appCheck = FirebaseAppCheck.getInstance(app)
+    appCheck.installAppCheckProviderFactory(
+        if (BuildConfig.DEBUG) DebugAppCheckProviderFactory.getInstance()
+        else PlayIntegrityAppCheckProviderFactory.getInstance()
+    )
+    return app
+}
 
 actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> = runCatching {
     val activity = context as? Activity
