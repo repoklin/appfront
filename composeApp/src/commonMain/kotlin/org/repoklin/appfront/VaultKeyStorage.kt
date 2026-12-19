@@ -94,15 +94,19 @@ class VaultKeyStorage internal constructor(internal val store: KSafe) {
      * Stores a key received through a one-time trusted-device transfer.
      * An existing, different key is never overwritten.
      */
-    suspend fun storeRecoveredKey(firebaseUid: String, recoveredKey: ByteArray) = mutex.withLock {
+    suspend fun storeRecoveredKey(
+        firebaseUid: String,
+        recoveredKey: ByteArray,
+        replaceExistingAfterVerifiedTransfer: Boolean = false
+    ) = mutex.withLock {
         require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
         require(recoveredKey.size == 32) { "Recovered vault key must be 256 bits" }
         val existing = loadExistingUnlocked(firebaseUid)
         if (existing != null) {
-            check(existing.contentEquals(recoveredKey)) {
-                "This device already has a different vault key. Refusing to overwrite it."
+            if (existing.contentEquals(recoveredKey)) return@withLock
+            check(replaceExistingAfterVerifiedTransfer) {
+                "This device already has a different vault key. Complete an authenticated trusted-device transfer before replacing it."
             }
-            return@withLock
         }
 
         val name = storageName(firebaseUid)
