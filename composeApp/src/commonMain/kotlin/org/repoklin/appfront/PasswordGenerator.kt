@@ -27,7 +27,7 @@ object PasswordGenerator {
         require(selected.isNotEmpty()) { "Select at least one character class." }
         require(options.length >= selected.size) { "Password length is too short for the selected character classes." }
 
-        val random = CryptographyRandom
+        val random = CryptographyRandom.Default
         val result = ArrayList<Char>(options.length)
         selected.forEach { alphabet -> result += alphabet[random.nextInt(alphabet.length)] }
         val pool = selected.joinToString(separator = "")
