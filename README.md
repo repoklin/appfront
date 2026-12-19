@@ -1,79 +1,125 @@
 # Kripta frontend
 
 This submodule contains the Compose Multiplatform client. The root repository
-includes it as the appfront Git submodule; changes here must be merged in this
-repository before the root submodule pointer is updated.
+includes it as the `appfront` Git submodule; changes here must be merged in
+this repository before the root submodule pointer is updated.
 
 ## Authentication
 
-The JavaScript browser target signs in through Firebase Authentication with
-the Google provider, then sends the Firebase ID token to srvback at
-POST /api/auth/firebase.
+Google is the only account authentication provider. The app signs in with
+Google through Firebase Authentication and sends the Firebase ID token to
+srvback as the Bearer token. The backend does not issue a second application JWT.
 
-The Android target uses Google Credential Manager and Firebase Authentication.
-Set these build properties before running Android builds:
+Supported sign-in implementations:
 
-- FIREBASE_WEB_CLIENT_ID: the OAuth 2.0 Web application client ID used as
-  the Credential Manager server client ID.
-- FIREBASE_ANDROID_APP_ID: the Android App ID from the Firebase Console.
+- Android: Google Credential Manager + Firebase Authentication.
+- iOS: GoogleSignIn + Firebase Authentication through the SwiftUI host bridge.
+- JavaScript browser: Firebase Google popup.
+- Kotlin/Wasm browser: Firebase Google popup through the Firebase JS SDK.
+- Desktop JVM: installed-app OAuth authorization-code flow with PKCE and a
+  loopback callback on 127.0.0.1.
 
-They can be provided as environment variables or Gradle properties
-(-PfirebaseWebClientId=... and -PfirebaseAndroidAppId=...). Do not commit
-private service-account credentials or signing secrets. Enable Google as a
-provider in Firebase Authentication and register the Android app's SHA-1 and
-SHA-256 certificate fingerprints in Firebase Console.
+Android build settings (environment variables or Gradle properties):
 
-The iOS target still requires the GoogleSignIn and FirebaseAuth Swift Package
-Manager dependencies to be added to its host Xcode application. Desktop still
-requires a registered installed-app OAuth client and loopback PKCE flow. The
-Kotlin/Wasm target still needs its Firebase JavaScript interop adapter. These
-targets intentionally fail closed rather than pretending authentication works.
+- `FIREBASE_WEB_CLIENT_ID`: OAuth Web application client ID, used by
+  Credential Manager as its server client ID.
+- `FIREBASE_ANDROID_APP_ID`: Android App ID from the Firebase Console.
+
+Gradle property equivalents are `-PfirebaseWebClientId=...` and
+`-PfirebaseAndroidAppId=...`. Register the Android app with Firebase and add
+its SHA-1/SHA-256 signing fingerprints. Google must be enabled as a provider
+in Firebase Authentication.
+
+For iOS, add the Firebase-generated `GoogleService-Info.plist` to the
+`iosApp` target. Configure `GOOGLE_IOS_CLIENT_ID` and
+`GOOGLE_IOS_REVERSED_CLIENT_ID` in the Xcode build settings using values from
+the Google OAuth client registered for the iOS bundle identifier. Do not commit
+service-account keys or other private credentials.
+
+## Firebase App Check
+
+Every authenticated vault API request sends both `Authorization: Bearer
+<Firebase ID token>` and `X-Firebase-AppCheck`. The backend verifies both.
+App Check is complementary to Firebase Authentication.
+
+Register each app/platform in Firebase Console under **Security → App Check**:
+
+- Android release uses Play Integrity. Link the app to the same Google Cloud
+  project and register the SHA-256 signing-certificate fingerprint.
+  Debug builds use the Firebase App Check debug provider; register its emitted
+  debug token in Firebase Console.
+- iOS simulators use the App Check debug provider. Physical devices use
+  App Attest (with DeviceCheck fallback on older systems). The app target has
+  the App Attest production entitlement; the Apple Developer App ID and
+  provisioning profile must also enable App Attest.
+- JavaScript and Wasm browsers use reCAPTCHA v3. Set the public site key in
+  `FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY`. Serve WebCrypto apps from
+  HTTPS or localhost; insecure origins cannot use WebCrypto.
+- Desktop currently supports only a registered Firebase App Check debug token
+  supplied as `FIREBASE_DESKTOP_APPCHECK_DEBUG_TOKEN`. A production desktop
+  attestation provider is not yet implemented, so Desktop is not production
+  ready with App Check enforcement enabled.
+
+Do not place reCAPTCHA secret keys, service-account keys, or signing secrets
+in the client. Only the public reCAPTCHA site key belongs in the frontend.
 
 ## Encrypted vault and device key custody
 
-The client encrypts vault entry fields with AES-256-GCM before sending any
-create/update request. The authenticated associated data binds the payload to
-the Firebase UID, schema version, and client-generated entry ID. The server
-stores only the encrypted envelope and generic outer metadata.
+Vault entry fields are encrypted with AES-256-GCM before a create/update
+request reaches the network. The authenticated associated data binds each
+payload to the Firebase UID, schema version, and client-generated entry ID.
+The server stores a versioned opaque envelope (algorithm, schema version,
+nonce, ciphertext) and generic outer metadata, not decrypted passwords,
+account numbers, notes, or titles.
 
-A random 256-bit vault data key is protected locally using KSafe:
+A random 256-bit vault data key is protected locally using KSafe. The wrapping
+key is owned by the platform storage provider:
 
 - Android: Android Keystore.
 - iOS: Apple Keychain / Secure Enclave where available.
-- Desktop: the operating system secret store.
-- JavaScript and Wasm browsers: a non-extractable WebCrypto key scoped to the
+- Desktop: operating-system secret store.
+- JavaScript and Wasm browsers: non-extractable WebCrypto key scoped to the
   browser origin.
 
-The key is not a login password. Google/Firebase is the only authentication
-mechanism. The app does not silently generate a replacement key if encrypted
-remote records already exist and the device key is missing; those accounts
-must complete trusted-device recovery before the data can be opened. Trusted
-device pairing/recovery and explicit migration of legacy plaintext records
-are still tracked work and must be completed before production release.
+The vault data key is not a login password. Google/Firebase is the only login
+mechanism. The app never silently replaces a missing device key when remote
+encrypted records exist; it refuses access instead of orphaning the old data.
 
-WebCrypto performs asynchronous decryption, so the web startup path waits for
-KSafe's encrypted cache hydration before reading the local key.
+**Not yet production complete:** trusted-device pairing/recovery and explicit
+migration of legacy plaintext records are still pending. A user who loses every
+device containing the vault key currently cannot recover the encrypted vault.
+Do not store critical production data until a reviewed recovery flow and
+migration path are implemented.
+
+WebCrypto operations are asynchronous. Browser startup waits for KSafe's
+encrypted cache hydration before reading the device key.
 
 ## Build and run
 
-From this directory, run:
+From this directory:
 
     ./gradlew :composeApp:allTests
     ./gradlew :composeApp:jsBrowserProductionWebpack
+    ./gradlew :composeApp:wasmJsBrowserProductionWebpack
     ./gradlew :composeApp:assembleDebug -PfirebaseWebClientId=<web-client-id> -PfirebaseAndroidAppId=<android-app-id>
 
-For Android builds, the equivalent environment variables
-FIREBASE_WEB_CLIENT_ID and FIREBASE_ANDROID_APP_ID can be exported instead.
+For Android builds, the same properties can be exported as environment
+variables. For iOS, use the `iosApp/iosApp.xcodeproj` Xcode scheme and configure
+the Firebase plist and OAuth build settings above.
+
 The root Docker Compose configuration builds the browser bundle and serves it
 on host port 80. For the complete local stack, environment setup, and
-submodule workflow, see the root README (../README.md).
+submodule workflow, see the root README (`../README.md`).
 
 ## Source sets
 
-- composeApp/src/commonMain: shared UI, AES-GCM envelope, key lifecycle,
-  and API client.
-- composeApp/src/jsMain: browser Firebase/Google authentication.
-- composeApp/src/androidMain: Android Credential Manager, Firebase Auth,
-  and Android Keystore-backed key storage.
-- composeApp/src/iosMain, jvmMain, and webMain: platform key storage
-  and platform-specific authentication/entry points.
+- `composeApp/src/commonMain`: shared UI, AES-GCM envelope, secure key
+  lifecycle, and API client.
+- `composeApp/src/androidMain`: Credential Manager, Firebase Auth, Play
+  Integrity App Check, Android Keystore key custody, and HTTP transport.
+- `composeApp/src/iosMain` and `iosApp/iosApp`: SwiftUI bridge, Google Sign-In,
+  Firebase Auth/App Check, NSURLSession transport, and Apple key custody.
+- `composeApp/src/jsMain` and `wasmJsMain`: Firebase Auth/App Check and
+  browser Fetch transports.
+- `composeApp/src/jvmMain`: Desktop OAuth PKCE, OS key custody, and HTTP
+  transport; production App Check attestation remains pending.
