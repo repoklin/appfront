@@ -76,3 +76,46 @@ actual suspend fun getFirebaseAppCheckToken(): String =
         continuation.invokeOnCancellation { observer?.let(center::removeObserver) }
         center.postNotificationName("KriptaAppCheckTokenRequested", null, null)
     }
+
+
+actual fun defaultBackendBaseUrl(): String {
+    val configured = platform.Foundation.NSBundle.mainBundle
+        .objectForInfoDictionaryKey("KRIPTA_API_BASE_URL") as? String
+    val value = configured?.trim()?.trimEnd('/').orEmpty()
+    require(value.startsWith("https://") || value.startsWith("http://127.0.0.1:")) {
+        "Set KRIPTA_API_BASE_URL in the iOS Xcode build settings. Release builds require HTTPS."
+    }
+    return value
+}
+
+actual fun browserAppCheckSiteKey(): String = ""
+
+actual suspend fun getCurrentFirebaseIdToken(): String =
+    suspendCancellableCoroutine { continuation ->
+        val center = NSNotificationCenter.defaultCenter
+        var observer: Any? = null
+        observer = center.addObserverForName(
+            name = "KriptaFirebaseIdTokenCompleted",
+            `object` = null,
+            queue = NSOperationQueue.mainQueue()
+        ) { notification ->
+            observer?.let(center::removeObserver)
+            if (!continuation.isActive) return@addObserverForName
+            val userInfo = notification?.userInfo
+            val error = userInfo?.get("error") as? String
+            if (!error.isNullOrBlank()) {
+                continuation.resumeWithException(IllegalStateException(error))
+                return@addObserverForName
+            }
+            val token = userInfo?.get("idToken") as? String
+            if (token.isNullOrBlank()) {
+                continuation.resumeWithException(
+                    IllegalStateException("Firebase did not return a refreshed ID token.")
+                )
+            } else {
+                continuation.resume(token)
+            }
+        }
+        continuation.invokeOnCancellation { observer?.let(center::removeObserver) }
+        center.postNotificationName("KriptaFirebaseIdTokenRequested", null, null)
+    }
