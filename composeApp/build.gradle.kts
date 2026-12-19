@@ -66,7 +66,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         val webClientId = providers.gradleProperty("firebaseWebClientId")
-            .orElse(providers.environmentVariable("FIREBASE_WEB_CLIENT_ID"))
+        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$webClientId\")
             .getOrElse("")
         buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$webClientId\")
         val androidAppId = providers.gradleProperty("firebaseAndroidAppId")
