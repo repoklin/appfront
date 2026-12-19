@@ -66,7 +66,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         var stage by remember { mutableStateOf(AuthStage.SIGNED_OUT) }
         var session by remember { mutableStateOf<AuthSession?>(null) }
         var vaultKey by remember { mutableStateOf<ByteArray?>(null) }
-        var srvbackUrl by remember { mutableStateOf("http://localhost:8080") }
+        val srvbackUrl = remember { defaultBackendBaseUrl().trimEnd('/') }
         var activeTab by remember { mutableStateOf(FilterTab.ALL) }
         var searchQuery by remember { mutableStateOf("") }
         var vaultItems by remember { mutableStateOf(listOf<VaultItem>()) }
