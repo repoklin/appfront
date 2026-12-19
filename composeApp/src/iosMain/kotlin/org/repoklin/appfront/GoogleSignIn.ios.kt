@@ -1,10 +1,53 @@
 package org.repoklin.appfront
 
-actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> =
-    Result.failure(
-        IllegalStateException(
-            "Google sign-in for iOS requires the GoogleSignIn and FirebaseAuth Swift Package Manager dependencies in the host Xcode app."
-        )
-    )
+import kotlinx.coroutines.suspendCancellableCoroutine
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
-actual suspend fun signOutFromGoogle(context: Any?) = Unit
+actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> = runCatching {
+    suspendCancellableCoroutine { continuation ->
+        val center = NSNotificationCenter.defaultCenter
+        var observer: Any? = null
+        observer = center.addObserverForName(
+            name = "KriptaGoogleSignInCompleted",
+            `object` = null,
+            queue = NSOperationQueue.mainQueue()
+        ) { notification ->
+            observer?.let(center::removeObserver)
+            if (!continuation.isActive) return@addObserverForName
+
+            val userInfo = notification?.userInfo
+            val error = userInfo?.get("error") as? String
+            if (!error.isNullOrBlank()) {
+                continuation.resumeWithException(IllegalStateException(error))
+                return@addObserverForName
+            }
+            val email = userInfo?.get("email") as? String
+            val idToken = userInfo?.get("idToken") as? String
+            if (email.isNullOrBlank() || idToken.isNullOrBlank()) {
+                continuation.resumeWithException(
+                    IllegalStateException("The iOS Google sign-in bridge returned an incomplete Firebase identity.")
+                )
+                return@addObserverForName
+            }
+            continuation.resume(GoogleIdentity(email = email, idToken = idToken))
+        }
+
+        continuation.invokeOnCancellation {
+            observer?.let(center::removeObserver)
+        }
+        center.postNotificationName(
+            name = "KriptaGoogleSignInRequested",
+            `object` = null
+        )
+    }
+}
+
+actual suspend fun signOutFromGoogle(context: Any?) {
+    NSNotificationCenter.defaultCenter.postNotificationName(
+        name = "KriptaGoogleSignOutRequested",
+        `object` = null
+    )
+}
