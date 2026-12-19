@@ -90,6 +90,42 @@ class VaultKeyStorage internal constructor(internal val store: KSafe) {
             generated
         }
 
+    /**
+     * Stores a key received through a one-time trusted-device transfer.
+     * An existing, different key is never overwritten.
+     */
+    suspend fun storeRecoveredKey(firebaseUid: String, recoveredKey: ByteArray) = mutex.withLock {
+        require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+        require(recoveredKey.size == 32) { "Recovered vault key must be 256 bits" }
+        val existing = loadExistingUnlocked(firebaseUid)
+        if (existing != null) {
+            check(existing.contentEquals(recoveredKey)) {
+                "This device already has a different vault key. Refusing to overwrite it."
+            }
+            return@withLock
+        }
+
+        val name = storageName(firebaseUid)
+        store.put(
+            name,
+            VaultBase64.encode(recoveredKey),
+            KSafeWriteMode.Encrypted(
+                protection = KSafeEncryptedProtection.HARDWARE_ISOLATED,
+                requireUnlockedDevice = true
+            )
+        )
+        val info = store.getKeyInfo(name)
+            ?: error("The recovered vault key was not persisted.")
+        if (info.protection == null || info.level < KSafeProtectionLevel.SANDBOX_PROTECTED) {
+            store.delete(name)
+            error("The OS did not provide protected key storage. The recovered key was discarded.")
+        }
+        val stored = store.get<String>(name, "")
+        check(stored.isNotBlank() && VaultBase64.decode(stored).contentEquals(recoveredKey)) {
+            "The recovered key could not be verified after secure persistence."
+        }
+    }
+
     suspend fun deleteForAccount(firebaseUid: String) {
         require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
         store.delete(storageName(firebaseUid))
