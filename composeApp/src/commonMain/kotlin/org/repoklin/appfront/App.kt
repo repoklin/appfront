@@ -455,6 +455,11 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
 private fun VaultLoadingScreen(
     email: String,
     error: String?,
+    requiresPairing: Boolean,
+    pairingCode: String,
+    isPairing: Boolean,
+    onPairingCodeChange: (String) -> Unit,
+    onPairDevice: () -> Unit,
     onRetry: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -480,8 +485,28 @@ private fun VaultLoadingScreen(
                     Text("Preparing secure device storage and loading your encrypted vault.")
                 } else {
                     Text(error, color = Color(0xFFBE123C), fontSize = 13.sp)
-                    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                        Text("Retry")
+                    if (requiresPairing) {
+                        OutlinedTextField(
+                            value = pairingCode,
+                            onValueChange = onPairingCodeChange,
+                            label = { Text("Trusted device pairing code") },
+                            placeholder = { Text("KRIPTA1...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isPairing
+                        )
+                        Button(
+                            onClick = onPairDevice,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = pairingCode.isNotBlank() && !isPairing
+                        ) {
+                            if (isPairing) CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                            else Text("Recover vault on this device")
+                        }
+                    } else {
+                        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                            Text("Retry")
+                        }
                     }
                 }
                 TextButton(onClick = onSignOut) {
@@ -571,6 +596,7 @@ private fun VaultWorkspace(
     onOpenCreate: () -> Unit,
     onOpenGenerator: () -> Unit,
     onOpenCsv: () -> Unit,
+    onAddTrustedDevice: () -> Unit,
     onDeleteItem: (VaultItem) -> Unit,
     onToggleFavorite: (VaultItem) -> Unit,
     onLock: () -> Unit,
@@ -645,6 +671,9 @@ private fun VaultWorkspace(
                         }
                         TextButton(onClick = onOpenCsv, modifier = Modifier.fillMaxWidth()) {
                             Text("Importar / Exportar CSV", modifier = Modifier.fillMaxWidth())
+                        }
+                        TextButton(onClick = onAddTrustedDevice, modifier = Modifier.fillMaxWidth()) {
+                            Text("Adicionar dispositivo confiável", modifier = Modifier.fillMaxWidth())
                         }
                     }
 
@@ -752,6 +781,7 @@ private fun VaultWorkspace(
                                 Text("Kripta", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Obsidian)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(onClick = onOpenCsv) { Text("CSV", fontSize = 12.sp) }
+                                    TextButton(onClick = onAddTrustedDevice) { Text("Vincular", fontSize = 12.sp) }
                                     TextButton(onClick = onOpenGenerator) { Text("Gerar", fontSize = 12.sp) }
                                     Button(
                                         onClick = onOpenCreate,
