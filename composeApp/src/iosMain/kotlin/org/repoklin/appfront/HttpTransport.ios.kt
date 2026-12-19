@@ -1,15 +1,16 @@
 package org.repoklin.appfront
 
-import kotlinx.coroutines.suspendCancellableCoroutine
-import platform.Foundation.NSHTTPURLResponse
-import platform.Foundation.NSMutableURLRequest
-import platform.Foundation.NSString
-import platform.Foundation.NSURL
-import platform.Foundation.NSURLSession
-import platform.Foundation.NSUTF8StringEncoding
-import platform.Foundation.dataUsingEncoding
-import platform.Foundation.create
-import kotlin.coroutines.resume
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.darwin.Darwin
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+
+private val iosHttpClient by lazy { HttpClient(Darwin) }
 
 actual suspend fun executeHttpRequest(
     url: String,
@@ -17,40 +18,20 @@ actual suspend fun executeHttpRequest(
     body: String?,
     bearerToken: String?,
     appCheckToken: String?
-): HttpResponseData = suspendCancellableCoroutine { continuation ->
-    val nsUrl = NSURL.URLWithString(url)
-    if (nsUrl == null) {
-        continuation.resume(HttpResponseData(0, "Invalid request URL"))
-        return@suspendCancellableCoroutine
-    }
-
-    val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
-        HTTPMethod = method
-        timeoutInterval = 30.0
-        setValue("application/json", forHTTPHeaderField = "Content-Type")
+): HttpResponseData {
+    val response = iosHttpClient.request(url) {
+        this.method = HttpMethod.parse(method)
+        contentType(ContentType.Application.Json)
+        if (body != null) setBody(body)
         if (!bearerToken.isNullOrBlank()) {
-            setValue("Bearer $bearerToken", forHTTPHeaderField = "Authorization")
+            header("Authorization", "Bearer $bearerToken")
         }
         if (!appCheckToken.isNullOrBlank()) {
-            setValue(appCheckToken, forHTTPHeaderField = "X-Firebase-AppCheck")
-        }
-        if (body != null && (method == "POST" || method == "PUT" || method == "PATCH")) {
-            HTTPBody = NSString.create(string = body).dataUsingEncoding(NSUTF8StringEncoding)
+            header("X-Firebase-AppCheck", appCheckToken)
         }
     }
-
-    val task = NSURLSession.sharedSession.dataTaskWithRequest(request) { data, response, error ->
-        if (!continuation.isActive) return@dataTaskWithRequest
-        if (error != null) {
-            continuation.resume(HttpResponseData(0, error.localizedDescription))
-            return@dataTaskWithRequest
-        }
-        val status = (response as? NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
-        val responseBody = data?.let {
-            NSString.create(data = it, encoding = NSUTF8StringEncoding)?.toString()
-        }.orEmpty()
-        continuation.resume(HttpResponseData(status, responseBody))
-    }
-    continuation.invokeOnCancellation { task.cancel() }
-    task.resume()
+    return HttpResponseData(
+        statusCode = response.status.value,
+        body = response.bodyAsText()
+    )
 }
