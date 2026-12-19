@@ -27,6 +27,8 @@ kotlin {
             implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
             implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
             implementation("com.google.firebase:firebase-auth:25.0.0")
+            implementation("com.google.firebase:firebase-appcheck-playintegrity:20.1.1")
+            implementation("com.google.firebase:firebase-appcheck-debug:20.1.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
         }
         commonMain.dependencies {
