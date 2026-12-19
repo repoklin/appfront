@@ -48,7 +48,7 @@ private enum class FilterTab(val label: String, val kind: VaultKind?) {
 
 @Composable
 @Preview
-fun App(vaultKeyStorage: VaultKeyStorage) {
+fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
     val colorScheme = lightColorScheme(
         primary = Emerald,
         onPrimary = Color.White,
@@ -126,6 +126,7 @@ fun App(vaultKeyStorage: VaultKeyStorage) {
         when (stage) {
             AuthStage.SIGNED_OUT -> LoginScreen(
                 srvbackUrl = srvbackUrl,
+                authContext = authContext,
                 onAuthenticated = { authSession ->
                     vaultKey?.fill(0)
                     vaultKey = null
@@ -144,6 +145,7 @@ fun App(vaultKeyStorage: VaultKeyStorage) {
                     retryAttempt += 1
                 },
                 onSignOut = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
                     vaultKey?.fill(0)
                     vaultKey = null
                     session = null
@@ -215,6 +217,7 @@ fun App(vaultKeyStorage: VaultKeyStorage) {
                     stage = AuthStage.LOADING_VAULT
                 },
                 onSignOut = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
                     selectedItemId = null
                     vaultKey?.fill(0)
                     vaultKey = null
@@ -358,6 +361,7 @@ private fun VaultLoadingScreen(
 @Composable
 private fun LoginScreen(
     srvbackUrl: String,
+    authContext: Any?,
     onAuthenticated: (AuthSession) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -399,7 +403,7 @@ private fun LoginScreen(
                         loading = true
                         errorMsg = null
                         scope.launch {
-                            signInWithGoogle()
+                            signInWithGoogle(authContext)
                                 .onSuccess { identity ->
                                     VaultApiClient.loginFirebaseToken(srvbackUrl, identity.idToken)
                                         .onSuccess { onAuthenticated(it) }
