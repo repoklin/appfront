@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        A1000000000000000000000A /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000009 /* FirebaseAppCheck */; };
         A10000000000000000000006 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000003 /* FirebaseCore */; };
         A10000000000000000000007 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000004 /* FirebaseAuth */; };
         A10000000000000000000008 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000005 /* GoogleSignIn */; };
@@ -50,6 +51,7 @@
                 A10000000000000000000006 /* FirebaseCore in Frameworks */,
                 A10000000000000000000007 /* FirebaseAuth in Frameworks */,
                 A10000000000000000000008 /* GoogleSignIn in Frameworks */,
+                A1000000000000000000000A /* FirebaseAppCheck in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -97,6 +99,7 @@
                 A10000000000000000000003 /* FirebaseCore */,
                 A10000000000000000000004 /* FirebaseAuth */,
                 A10000000000000000000005 /* GoogleSignIn */,
+                A10000000000000000000009 /* FirebaseAppCheck */,
 			);
 			productName = iosApp;
 			productReference = 517F13828A208AB3B3D58D56 /* appfront.app */;
@@ -377,6 +380,11 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCSwiftPackageProductDependency section */
+        A10000000000000000000009 /* FirebaseAppCheck */ = {
+            isa = XCSwiftPackageProductDependency;
+            package = A10000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+            productName = FirebaseAppCheck;
+        };
         A10000000000000000000003 /* FirebaseCore */ = {
             isa = XCSwiftPackageProductDependency;
             package = A10000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
