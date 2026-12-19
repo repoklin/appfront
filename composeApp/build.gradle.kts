@@ -38,7 +38,10 @@ kotlin {
             implementation("dev.whyoleg.cryptography:cryptography-core:0.5.0")
             implementation("dev.whyoleg.cryptography:cryptography-provider-optimal:0.5.0")
         }
-        commonTest.dependencies { implementation(libs.kotlin.test) }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+        }
         jsMain.dependencies { implementation(npm("firebase", "12.6.0")) }
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)
