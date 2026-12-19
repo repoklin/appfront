@@ -85,3 +85,28 @@ actual suspend fun signOutFromGoogle(context: Any?) {
     FirebaseAuth.getInstance(app).signOut()
     CredentialManager.create(activity).clearCredentialState(ClearCredentialStateRequest())
 }
+
+
+actual fun defaultBackendBaseUrl(): String {
+    val configured = BuildConfig.KRIPTA_API_BASE_URL.trim().trimEnd('/')
+    if (configured.isNotBlank()) {
+        require(BuildConfig.DEBUG || configured.startsWith("https://")) {
+            "Android release builds must use an HTTPS KRIPTA_API_BASE_URL."
+        }
+        return configured
+    }
+    check(BuildConfig.DEBUG) {
+        "Set KRIPTA_API_BASE_URL to an HTTPS API endpoint for Android release builds."
+    }
+    return "http://10.0.2.2:8080"
+}
+
+actual fun browserAppCheckSiteKey(): String = ""
+
+actual suspend fun getCurrentFirebaseIdToken(): String {
+    val app = FirebaseApp.getInstance()
+    val user = FirebaseAuth.getInstance(app).currentUser
+        ?: error("No signed-in Google/Firebase user. Sign in again.")
+    return user.getIdToken(false).await().token
+        ?: error("Firebase could not refresh the current ID token. Sign in again.")
+}
