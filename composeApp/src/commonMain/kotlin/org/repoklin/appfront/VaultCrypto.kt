@@ -2,6 +2,7 @@ package org.repoklin.appfront
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.AES
+import dev.whyoleg.cryptography.algorithms.SHA256
 
 /**
  * Versioned client-side vault encryption.
@@ -29,6 +30,21 @@ object VaultCrypto {
     suspend fun generateVaultKey(): ByteArray =
         aesGcm.keyGenerator(AES.Key.Size.B256).generateKey()
             .encodeToByteArray(AES.Key.Format.RAW)
+
+    /**
+     * A one-way verifier for a uniformly random vault key. The backend stores only this
+     * SHA-256 fingerprint to prevent two devices from initializing the same empty vault
+     * with different keys; it cannot derive the vault key from this value.
+     */
+    suspend fun keyFingerprint(firebaseUid: String, keyBytes: ByteArray): String {
+        require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+        require(keyBytes.size == KEY_BYTES) { "Vault key must be 256 bits." }
+        val input = "kripta-vault-key|$SCHEMA_VERSION|$firebaseUid|".encodeToByteArray() + keyBytes
+        val digest = CryptographyProvider.Default.get(SHA256).hasher().hash(input)
+        return digest.joinToString(separator = "") { byte ->
+            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+        }
+    }
 
     fun generateEntryId(): String =
         dev.whyoleg.cryptography.random.CryptographyRandom.Default.nextBytes(16)
