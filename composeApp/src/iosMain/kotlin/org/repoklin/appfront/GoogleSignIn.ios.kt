@@ -38,18 +38,12 @@ actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> = run
         continuation.invokeOnCancellation {
             observer?.let(center::removeObserver)
         }
-        center.postNotificationName(
-            name = "KriptaGoogleSignInRequested",
-            `object` = null
-        )
+        center.postNotificationName("KriptaGoogleSignInRequested", null, null)
     }
 }
 
 actual suspend fun signOutFromGoogle(context: Any?) {
-    NSNotificationCenter.defaultCenter.postNotificationName(
-        name = "KriptaGoogleSignOutRequested",
-        `object` = null
-    )
+    NSNotificationCenter.defaultCenter.postNotificationName("KriptaGoogleSignOutRequested", null, null)
 }
 
 
@@ -80,5 +74,5 @@ actual suspend fun getFirebaseAppCheckToken(): String =
             }
         }
         continuation.invokeOnCancellation { observer?.let(center::removeObserver) }
-        center.postNotificationName("KriptaAppCheckTokenRequested", `object` = null)
+        center.postNotificationName("KriptaAppCheckTokenRequested", null, null)
     }
