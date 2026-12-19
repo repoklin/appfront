@@ -88,4 +88,25 @@ class ComposeAppCommonTest {
         }
         assertEquals(200, nonces.size)
     }
+
+    @Test
+    fun vaultBase64RoundTripsBinaryPayloads() {
+        val samples = listOf(
+            byteArrayOf(0),
+            byteArrayOf(0, 1),
+            byteArrayOf(0, 1, 2),
+            ByteArray(12) { it.toByte() },
+            ByteArray(257) { (it * 31).toByte() }
+        )
+        samples.forEach { sample ->
+            assertContentEquals(sample, VaultBase64.decode(VaultBase64.encode(sample)))
+        }
+    }
+
+    @Test
+    fun vaultBase64RejectsMalformedInput() {
+        assertFails { VaultBase64.decode("not-base64") }
+        assertFails { VaultBase64.decode("A===") }
+        assertFails { VaultBase64.decode("AA=A") }
+    }
 }
