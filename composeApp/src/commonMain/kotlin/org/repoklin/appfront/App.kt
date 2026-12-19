@@ -445,8 +445,14 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                             if (savedItems.isNotEmpty()) vaultItems = savedItems + vaultItems
                             if (failure == null) {
                                 showCsvDialog = false
+                            } else if (savedItems.isEmpty()) {
+                                // Nothing was committed, so the user can safely retry the same CSV.
+                                operationError = "No entries were imported. The CSV remains available for retry. ${failure.message.orEmpty()}"
                             } else {
-                                operationError = "Imported ${savedItems.size} of ${imported.size} entries. ${failure?.message.orEmpty()}"
+                                // Some entries were already committed. Close the import dialog to avoid
+                                // a full-file retry that would create duplicates.
+                                showCsvDialog = false
+                                operationError = "Partial import: ${savedItems.size} of ${imported.size} entries were saved. Do not import the full CSV again; remove the successful entries from the source before retrying. ${failure.message.orEmpty()}"
                             }
                         }
                     }
@@ -1138,9 +1144,10 @@ private fun CsvImportExportDialog(
                         if (parsed.isEmpty()) {
                             feedback = "Nenhum registro válido encontrado."
                         } else {
+                            // Parent closes this dialog only after the server confirms every write.
+                            // Keep the original CSV visible on a failed or partial import.
+                            feedback = "Importação enviada. Aguarde a confirmação do servidor."
                             onImport(parsed)
-                            feedback = "${parsed.size} registros importados!"
-                            csvInput = ""
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
