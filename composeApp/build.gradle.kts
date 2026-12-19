@@ -49,6 +49,7 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
         }
         jsMain.dependencies { implementation(npm("firebase", "12.6.0")) }
+        wasmJsMain.dependencies { implementation(npm("firebase", "12.6.0")) }
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutinesSwing)
