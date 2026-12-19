@@ -1,4 +1,5 @@
 import FirebaseAuth
+import FirebaseAppCheck
 import FirebaseCore
 import GoogleSignIn
 import UIKit
@@ -20,6 +21,15 @@ final class KriptaGoogleSignInBridge {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor in self?.signIn() }
+            }
+        )
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: Notification.Name("KriptaAppCheckTokenRequested"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.fetchAppCheckToken() }
             }
         )
         observers.append(
@@ -109,6 +119,40 @@ final class KriptaGoogleSignInBridge {
                     self.postResult(email: email, idToken: token)
                 }
             }
+        }
+    }
+
+    private func fetchAppCheckToken() {
+        guard FirebaseApp.app() != nil else {
+            NotificationCenter.default.post(
+                name: Notification.Name("KriptaAppCheckTokenCompleted"),
+                object: nil,
+                userInfo: ["error": "Firebase has not been configured."]
+            )
+            return
+        }
+        AppCheck.appCheck().token(forcingRefresh: false) { token, error in
+            if let error {
+                NotificationCenter.default.post(
+                    name: Notification.Name("KriptaAppCheckTokenCompleted"),
+                    object: nil,
+                    userInfo: ["error": error.localizedDescription]
+                )
+                return
+            }
+            guard let token, !token.token.isEmpty else {
+                NotificationCenter.default.post(
+                    name: Notification.Name("KriptaAppCheckTokenCompleted"),
+                    object: nil,
+                    userInfo: ["error": "Firebase App Check did not return a token."]
+                )
+                return
+            }
+            NotificationCenter.default.post(
+                name: Notification.Name("KriptaAppCheckTokenCompleted"),
+                object: nil,
+                userInfo: ["token": token.token]
+            )
         }
     }
 
