@@ -26,7 +26,7 @@ object VaultCrypto {
         val ciphertext: ByteArray
     )
 
-    fun generateVaultKey(): ByteArray =
+    suspend fun generateVaultKey(): ByteArray =
         aesGcm.keyGenerator(AES.Key.Size.B256).generateKey()
             .encodeToByteArray(AES.Key.Format.RAW)
 
@@ -42,7 +42,7 @@ object VaultCrypto {
         return "kripta|$SCHEMA_VERSION|$firebaseUid|$entryId".encodeToByteArray()
     }
 
-    fun encrypt(
+    suspend fun encrypt(
         keyBytes: ByteArray,
         plaintext: ByteArray,
         firebaseUid: String,
@@ -64,7 +64,7 @@ object VaultCrypto {
         )
     }
 
-    fun decrypt(
+    suspend fun decrypt(
         keyBytes: ByteArray,
         payload: EncryptedPayload,
         firebaseUid: String,
