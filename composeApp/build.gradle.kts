@@ -23,6 +23,12 @@ kotlin {
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
+            implementation("androidx.credentials:credentials:1.5.0")
+            implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+            implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+            implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+            implementation("com.google.firebase:firebase-auth")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -59,7 +65,12 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+        val webClientId = providers.gradleProperty("firebaseWebClientId")
+            .orElse(providers.environmentVariable("FIREBASE_WEB_CLIENT_ID"))
+            .getOrElse("")
+        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", ""$webClientId"")
     }
+    buildFeatures { buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
     buildTypes { getByName("release") { isMinifyEnabled = false } }
     compileOptions {
