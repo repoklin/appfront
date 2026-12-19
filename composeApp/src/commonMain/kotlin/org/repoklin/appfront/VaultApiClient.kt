@@ -401,15 +401,23 @@ object VaultApiClient {
     suspend fun deleteSrvbackItem(
         baseUrl: String,
         token: String,
+        firebaseUid: String,
+        vaultKey: ByteArray,
         itemId: String
     ): Result<Unit> {
         if (!itemId.matches(Regex("[a-f0-9]{32}"))) {
             return Result.failure(IllegalArgumentException("Invalid vault entry ID"))
         }
         return runCatching {
-            val url = "${baseUrl.trimEnd('/')}/api/vault/$itemId"
+            require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+            require(vaultKey.size == 32) { "A 256-bit vault key is required" }
+            val fingerprint = VaultCrypto.keyFingerprint(firebaseUid, vaultKey)
+            val url = "${baseUrl.trimEnd('/')}/api/vault/$itemId?keyFingerprint=$fingerprint"
             val response = executeProtectedHttpRequest(url = url, method = "DELETE", bearerToken = token)
-            check(response.statusCode in 200..299) { "Could not delete vault entry (${response.statusCode})" }
+            check(response.statusCode in 200..299) {
+                if (response.statusCode == 409) "This device does not have the registered vault key."
+                else "Could not delete vault entry (${response.statusCode})"
+            }
             Unit
         }
     }
