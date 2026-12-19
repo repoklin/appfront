@@ -6,6 +6,12 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+        A10000000000000000000006 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000003 /* FirebaseCore */; };
+        A10000000000000000000007 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000004 /* FirebaseAuth */; };
+        A10000000000000000000008 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000005 /* GoogleSignIn */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		517F13828A208AB3B3D58D56 /* appfront.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = appfront.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -41,6 +47,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+                A10000000000000000000006 /* FirebaseCore in Frameworks */,
+                A10000000000000000000007 /* FirebaseAuth in Frameworks */,
+                A10000000000000000000008 /* GoogleSignIn in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -85,6 +94,9 @@
 			);
 			name = iosApp;
 			packageProductDependencies = (
+                A10000000000000000000003 /* FirebaseCore */,
+                A10000000000000000000004 /* FirebaseAuth */,
+                A10000000000000000000005 /* GoogleSignIn */,
 			);
 			productName = iosApp;
 			productReference = 517F13828A208AB3B3D58D56 /* appfront.app */;
@@ -116,6 +128,10 @@
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 03A17ED3DEBD5AD626AD5F43 /* Products */;
+            packageReferences = (
+                A10000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+                A10000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+            );
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -308,6 +324,10 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				OTHER_LDFLAGS = (
+                    "$(inherited)",
+                    "-ObjC",
+                );
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -347,6 +367,43 @@
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
+
+/* Begin XCSwiftPackageProductDependency section */
+        A10000000000000000000003 /* FirebaseCore */ = {
+            isa = XCSwiftPackageProductDependency;
+            package = A10000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+            productName = FirebaseCore;
+        };
+        A10000000000000000000004 /* FirebaseAuth */ = {
+            isa = XCSwiftPackageProductDependency;
+            package = A10000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+            productName = FirebaseAuth;
+        };
+        A10000000000000000000005 /* GoogleSignIn */ = {
+            isa = XCSwiftPackageProductDependency;
+            package = A10000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+            productName = GoogleSignIn;
+        };
+/* End XCSwiftPackageProductDependency section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+        A10000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+            requirement = {
+                kind = upToNextMajorVersion;
+                minimumVersion = 13.3.0;
+            };
+        };
+        A10000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+            requirement = {
+                kind = upToNextMajorVersion;
+                minimumVersion = 10.1.0;
+            };
+        };
+/* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCConfigurationList section */
 		8060164D227836A9BF36D06E /* Build configuration list for PBXProject "iosApp" */ = {
