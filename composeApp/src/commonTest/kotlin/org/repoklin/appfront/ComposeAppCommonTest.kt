@@ -1,6 +1,7 @@
 package org.repoklin.appfront
 
 import kotlin.test.Test
+import kotlinx.coroutines.test.runTest
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -31,7 +32,7 @@ class ComposeAppCommonTest {
     }
 
     @Test
-    fun vaultEncryptionRoundTripsWithAuthenticatedMetadata() {
+    fun vaultEncryptionRoundTripsWithAuthenticatedMetadata() = runTest {
         val key = VaultCrypto.generateVaultKey()
         val uid = "firebase-user-123"
         val entryId = VaultCrypto.generateEntryId()
@@ -48,7 +49,7 @@ class ComposeAppCommonTest {
     }
 
     @Test
-    fun vaultEncryptionRejectsTamperingAndWrongAssociatedData() {
+    fun vaultEncryptionRejectsTamperingAndWrongAssociatedData() = runTest {
         val key = VaultCrypto.generateVaultKey()
         val uid = "firebase-user-123"
         val entryId = VaultCrypto.generateEntryId()
@@ -62,7 +63,7 @@ class ComposeAppCommonTest {
     }
 
     @Test
-    fun vaultEncryptionRejectsWrongKeyAndUnsupportedVersion() {
+    fun vaultEncryptionRejectsWrongKeyAndUnsupportedVersion() = runTest {
         val key = VaultCrypto.generateVaultKey()
         val uid = "firebase-user-123"
         val entryId = VaultCrypto.generateEntryId()
@@ -75,7 +76,7 @@ class ComposeAppCommonTest {
     }
 
     @Test
-    fun vaultEncryptionUsesFreshNonces() {
+    fun vaultEncryptionUsesFreshNonces() = runTest {
         val key = VaultCrypto.generateVaultKey()
         val uid = "firebase-user-123"
         val nonces = mutableSetOf<String>()
