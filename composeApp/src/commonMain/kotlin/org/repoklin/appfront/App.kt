@@ -279,12 +279,12 @@ fun App(vaultKeyStorage: VaultKeyStorage) {
                                     vaultKey = activeKey,
                                     item = item
                                 )
-                                saved.onSuccess { savedItems += it }
-                                    .onFailure { error ->
-                                        failure = error
-                                        return@forEach
-                                    }
-                                if (failure != null) break
+                                if (saved.isSuccess) {
+                                    savedItems += saved.getOrThrow()
+                                } else {
+                                    failure = saved.exceptionOrNull()
+                                    break
+                                }
                             }
                             if (savedItems.isNotEmpty()) vaultItems = savedItems + vaultItems
                             if (failure == null) {
@@ -413,89 +413,6 @@ private fun LoginScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Obsidian)
                 ) {
                     Text(if (loading) "Conectando..." else "Continuar com Google")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MasterKeyScreen(
-    email: String,
-    onUnlock: (String) -> Unit,
-    onSwitchAccount: () -> Unit
-) {
-    var passphrase by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CanvasBg)
-            .safeContentPadding()
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = Color.White,
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderLight)
-        ) {
-            Column(
-                modifier = Modifier.padding(28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Kripta", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(email, fontSize = 12.sp, color = MutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = onSwitchAccount) {
-                        Text("Trocar conta")
-                    }
-                }
-
-                Text("Desbloquear cofre", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Digite sua Chave Mestra para abrir seus registros.",
-                    fontSize = 14.sp,
-                    color = MutedText
-                )
-
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = {
-                        passphrase = it
-                        errorMsg = null
-                    },
-                    label = { Text("Chave Mestra") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = Color(0xFFBE123C), fontSize = 13.sp)
-                }
-
-                Button(
-                    onClick = {
-                        if (passphrase.length < 4) {
-                            errorMsg = "Use pelo menos 4 caracteres."
-                        } else {
-                            onUnlock(passphrase)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Emerald)
-                ) {
-                    Text("Desbloquear", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
