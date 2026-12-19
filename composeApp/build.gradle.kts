@@ -35,6 +35,8 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation("dev.whyoleg.cryptography:cryptography-random:0.5.0")
+            implementation("dev.whyoleg.cryptography:cryptography-core:0.5.0")
+            implementation("dev.whyoleg.cryptography:cryptography-provider-optimal:0.5.0")
         }
         commonTest.dependencies { implementation(libs.kotlin.test) }
         jsMain.dependencies { implementation(npm("firebase", "12.6.0")) }
