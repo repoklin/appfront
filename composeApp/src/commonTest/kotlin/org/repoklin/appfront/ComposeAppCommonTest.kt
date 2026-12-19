@@ -1,7 +1,9 @@
 package org.repoklin.appfront
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -20,15 +22,67 @@ class ComposeAppCommonTest {
     }
 
     @Test
-    fun passwordGeneratorRejectsEmptyCharacterSelection() {
+    fun passwordGeneratorRejectsInvalidOptions() {
         assertFailsWith<IllegalArgumentException> {
             PasswordGenerator.generate(PasswordOptions(upper = false, lower = false, numbers = false, symbols = false))
+        }
+        assertFailsWith<IllegalArgumentException> { PasswordGenerator.generate(PasswordOptions(length = 7)) }
+        assertFailsWith<IllegalArgumentException> { PasswordGenerator.generate(PasswordOptions(length = 65)) }
+    }
+
+    @Test
+    fun vaultEncryptionRoundTripsWithAuthenticatedMetadata() {
+        val key = VaultCrypto.generateVaultKey()
+        val uid = "firebase-user-123"
+        val entryId = VaultCrypto.generateEntryId()
+        val plaintext = """{"password":"private-value","note":"never sent in clear text"}""".encodeToByteArray()
+
+        val encrypted = VaultCrypto.encrypt(key, plaintext, uid, entryId)
+        val decrypted = VaultCrypto.decrypt(key, encrypted, uid, entryId)
+
+        assertEquals(VaultCrypto.ALGORITHM, encrypted.algorithm)
+        assertEquals(VaultCrypto.SCHEMA_VERSION, encrypted.schemaVersion)
+        assertEquals(12, encrypted.nonce.size)
+        assertContentEquals(plaintext, decrypted)
+        assertTrue(!encrypted.ciphertext.decodeToString().contains("private-value"))
+    }
+
+    @Test
+    fun vaultEncryptionRejectsTamperingAndWrongAssociatedData() {
+        val key = VaultCrypto.generateVaultKey()
+        val uid = "firebase-user-123"
+        val entryId = VaultCrypto.generateEntryId()
+        val encrypted = VaultCrypto.encrypt(key, "secret".encodeToByteArray(), uid, entryId)
+        val tamperedBytes = encrypted.ciphertext.copyOf()
+        tamperedBytes[tamperedBytes.lastIndex] = (tamperedBytes.last().toInt() xor 1).toByte()
+        val tampered = encrypted.copy(ciphertext = tamperedBytes)
+
+        assertFails { VaultCrypto.decrypt(key, tampered, uid, entryId) }
+        assertFails { VaultCrypto.decrypt(key, encrypted, uid, VaultCrypto.generateEntryId()) }
+    }
+
+    @Test
+    fun vaultEncryptionRejectsWrongKeyAndUnsupportedVersion() {
+        val key = VaultCrypto.generateVaultKey()
+        val encrypted = VaultCrypto.encrypt(key, "secret".encodeToByteArray(), "uid", VaultCrypto.generateEntryId())
+        val wrongKey = VaultCrypto.generateVaultKey()
+        assertFails { VaultCrypto.decrypt(wrongKey, encrypted, "uid", VaultCrypto.generateEntryId()) }
+        assertFailsWith<IllegalArgumentException> {
+            VaultCrypto.decrypt(key, encrypted.copy(schemaVersion = 99), "uid", VaultCrypto.generateEntryId())
         }
     }
 
     @Test
-    fun passwordGeneratorRejectsOutOfRangeLength() {
-        assertFailsWith<IllegalArgumentException> { PasswordGenerator.generate(PasswordOptions(length = 7)) }
-        assertFailsWith<IllegalArgumentException> { PasswordGenerator.generate(PasswordOptions(length = 65)) }
+    fun vaultEncryptionUsesFreshNonces() {
+        val key = VaultCrypto.generateVaultKey()
+        val uid = "firebase-user-123"
+        val nonces = mutableSetOf<String>()
+        repeat(200) {
+            val id = VaultCrypto.generateEntryId()
+            val encrypted = VaultCrypto.encrypt(key, "same secret".encodeToByteArray(), uid, id)
+            val nonce = encrypted.nonce.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+            nonces += nonce
+        }
+        assertEquals(200, nonces.size)
     }
 }
