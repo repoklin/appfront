@@ -67,6 +67,10 @@ val firebaseWebClientId = providers.gradleProperty("firebaseWebClientId")
     .getOrElse("")
 val firebaseAndroidAppId = providers.gradleProperty("firebaseAndroidAppId")
     .orElse(providers.environmentVariable("FIREBASE_ANDROID_APP_ID"))
+        buildConfigField("String", "KRIPTA_API_BASE_URL", "\"$kriptaApiBaseUrl\"")
+    .getOrElse("")
+val kriptaApiBaseUrl = providers.gradleProperty("kriptaApiBaseUrl")
+    .orElse(providers.environmentVariable("KRIPTA_API_BASE_URL"))
     .getOrElse("")
 
 android {
