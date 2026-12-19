@@ -48,6 +48,15 @@ final class KriptaGoogleSignInBridge {
         )
         observers.append(
             NotificationCenter.default.addObserver(
+                forName: Notification.Name("KriptaFirebaseIdTokenRequested"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.fetchFirebaseIdToken() }
+            }
+        )
+        observers.append(
+            NotificationCenter.default.addObserver(
                 forName: Notification.Name("KriptaGoogleSignOutRequested"),
                 object: nil,
                 queue: .main
@@ -97,12 +106,12 @@ final class KriptaGoogleSignInBridge {
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientId)
         GIDSignIn.sharedInstance.signIn(withPresenting: presentingController) { result, signInError in
             if let signInError {
-                self.postResult(error: signInError.localizedDescription)
+                Task { @MainActor in self.postResult(error: signInError.localizedDescription) }
                 return
             }
             guard let googleUser = result?.user,
                   let googleIdToken = googleUser.idToken?.tokenString else {
-                self.postResult(error: "Google did not return an ID token.")
+                Task { @MainActor in self.postResult(error: "Google did not return an ID token.") }
                 return
             }
             let accessToken = googleUser.accessToken.tokenString
@@ -112,26 +121,62 @@ final class KriptaGoogleSignInBridge {
             )
             Auth.auth().signIn(with: credential) { authResult, authError in
                 if let authError {
-                    self.postResult(error: authError.localizedDescription)
+                    Task { @MainActor in self.postResult(error: authError.localizedDescription) }
                     return
                 }
                 guard let user = authResult?.user,
                       let email = user.email,
                       !email.isEmpty else {
-                    self.postResult(error: "Firebase did not return a verified Google email.")
+                    Task { @MainActor in self.postResult(error: "Firebase did not return a verified Google email.") }
                     return
                 }
                 user.getIDToken { token, tokenError in
                     if let tokenError {
-                        self.postResult(error: tokenError.localizedDescription)
+                        Task { @MainActor in self.postResult(error: tokenError.localizedDescription) }
                         return
                     }
                     guard let token, !token.isEmpty else {
-                        self.postResult(error: "Firebase did not return an ID token.")
+                        Task { @MainActor in self.postResult(error: "Firebase did not return an ID token.") }
                         return
                     }
-                    self.postResult(email: email, idToken: token)
+                    Task { @MainActor in self.postResult(email: email, idToken: token) }
                 }
+            }
+        }
+    }
+
+    private func fetchFirebaseIdToken() {
+        guard let user = Auth.auth().currentUser else {
+            NotificationCenter.default.post(
+                name: Notification.Name("KriptaFirebaseIdTokenCompleted"),
+                object: nil,
+                userInfo: ["error": "No authenticated Firebase user. Sign in again."]
+            )
+            return
+        }
+        user.getIDToken { token, error in
+            Task { @MainActor in
+                if let error {
+                    NotificationCenter.default.post(
+                        name: Notification.Name("KriptaFirebaseIdTokenCompleted"),
+                        object: nil,
+                        userInfo: ["error": error.localizedDescription]
+                    )
+                    return
+                }
+                guard let token, !token.isEmpty else {
+                    NotificationCenter.default.post(
+                        name: Notification.Name("KriptaFirebaseIdTokenCompleted"),
+                        object: nil,
+                        userInfo: ["error": "Firebase did not return a refreshed ID token."]
+                    )
+                    return
+                }
+                NotificationCenter.default.post(
+                    name: Notification.Name("KriptaFirebaseIdTokenCompleted"),
+                    object: nil,
+                    userInfo: ["idToken": token]
+                )
             }
         }
     }
