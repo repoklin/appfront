@@ -32,4 +32,4 @@ jobs:
       - name: Build JavaScript browser bundle
         run: ./gradlew :composeApp:jsBrowserProductionWebpack --no-daemon
       - name: Build Wasm browser bundle
-        run: ./gradlew :composeApp:wasmJsBrowserProductionWebpack --no-daemon
+        run: ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon
