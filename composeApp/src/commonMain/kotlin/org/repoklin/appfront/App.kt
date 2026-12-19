@@ -115,7 +115,11 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     token = activeSession.token,
                     firebaseUid = activeSession.userId,
                     vaultKey = activeKey
-                ).getOrThrow()
+                ).onFailure { error ->
+                    if (error is VaultKeyMismatchException) {
+                        pairingRequiredForThisAttempt = true
+                    }
+                }.getOrThrow()
 
                 val loadedItems = VaultApiClient.fetchSrvbackVault(
                     baseUrl = srvbackUrl,
@@ -141,8 +145,9 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                 }
             }.onFailure { error ->
                 requiresPairing = pairingRequiredForThisAttempt
+                if (pairingRequiredForThisAttempt) pairingInput = ""
                 vaultLoadError = if (pairingRequiredForThisAttempt) {
-                    "This account already has encrypted vault records. Enter the one-time code from a trusted device to recover access."
+                    "This device does not have the registered vault key, or the account already contains encrypted records. Enter a one-time code from another trusted device."
                 } else {
                     error.message ?: "Could not safely open the encrypted vault."
                 }
