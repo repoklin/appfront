@@ -1,0 +1,35 @@
+name: Delete merged feature branch
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  delete-merged-branch:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete merged same-repository feature branch
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const pullRequest = context.payload.pull_request;
+            const headRepository = pullRequest.head.repo;
+            if (!headRepository || headRepository.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+              core.info('Head branch belongs to a fork; leaving it untouched.');
+              return;
+            }
+            const branch = pullRequest.head.ref;
+            if (branch === 'main' || branch === 'develop') {
+              core.info(`Protected branch ${branch}; leaving it untouched.`);
+              return;
+            }
+            await github.rest.git.deleteRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: `heads/${branch}`
+            });
+            core.info(`Deleted merged branch ${branch}.`);
