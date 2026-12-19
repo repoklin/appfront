@@ -67,7 +67,6 @@ val firebaseWebClientId = providers.gradleProperty("firebaseWebClientId")
     .getOrElse("")
 val firebaseAndroidAppId = providers.gradleProperty("firebaseAndroidAppId")
     .orElse(providers.environmentVariable("FIREBASE_ANDROID_APP_ID"))
-        buildConfigField("String", "KRIPTA_API_BASE_URL", "\"$kriptaApiBaseUrl\"")
     .getOrElse("")
 val kriptaApiBaseUrl = providers.gradleProperty("kriptaApiBaseUrl")
     .orElse(providers.environmentVariable("KRIPTA_API_BASE_URL"))
@@ -84,6 +83,7 @@ android {
         versionName = "1.0"
         buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$firebaseWebClientId\"")
         buildConfigField("String", "FIREBASE_ANDROID_APP_ID", "\"$firebaseAndroidAppId\"")
+        buildConfigField("String", "KRIPTA_API_BASE_URL", "\"$kriptaApiBaseUrl\"")
     }
     buildFeatures { buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
