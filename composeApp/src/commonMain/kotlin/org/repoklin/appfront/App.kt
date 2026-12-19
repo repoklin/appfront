@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -73,6 +74,11 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         var showCreateDialog by remember { mutableStateOf(false) }
         var showGeneratorDialog by remember { mutableStateOf(false) }
         var showCsvDialog by remember { mutableStateOf(false) }
+        var requiresPairing by remember { mutableStateOf(false) }
+        var pairingInput by remember { mutableStateOf("") }
+        var isPairing by remember { mutableStateOf(false) }
+        var pairingCodeToShow by remember { mutableStateOf<DevicePairingCode?>(null) }
+        val clipboardManager = LocalClipboardManager.current
         var vaultLoadError by remember { mutableStateOf<String?>(null) }
         var operationError by remember { mutableStateOf<String?>(null) }
         var retryAttempt by remember { mutableStateOf(0) }
@@ -86,6 +92,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
             }
 
             vaultLoadError = null
+            requiresPairing = false
+            var pairingRequiredForThisAttempt = false
             val result = runCatching {
                 vaultKeyStorage.prepare()
 
@@ -95,6 +103,10 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         srvbackUrl,
                         activeSession.token
                     ).getOrThrow()
+                    if (!remoteIsEmpty) {
+                        pairingRequiredForThisAttempt = true
+                        error("This account already has encrypted records and needs a trusted-device pairing code.")
+                    }
                     vaultKeyStorage.provisionForEmptyVault(activeSession.userId, remoteIsEmpty)
                 }
 
@@ -114,12 +126,19 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     vaultKey = activeKey
                     vaultItems = loadedItems
                     selectedItemId = null
+                    requiresPairing = false
+                    pairingInput = ""
                     stage = AuthStage.UNLOCKED
                 } else {
                     activeKey.fill(0)
                 }
             }.onFailure { error ->
-                vaultLoadError = error.message ?: "Could not safely open the encrypted vault."
+                requiresPairing = pairingRequiredForThisAttempt
+                vaultLoadError = if (pairingRequiredForThisAttempt) {
+                    "This account already has encrypted vault records. Enter the one-time code from a trusted device to recover access."
+                } else {
+                    error.message ?: "Could not safely open the encrypted vault."
+                }
             }
         }
 
@@ -140,6 +159,59 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
             AuthStage.LOADING_VAULT -> VaultLoadingScreen(
                 email = session?.email.orEmpty(),
                 error = vaultLoadError,
+                requiresPairing = requiresPairing,
+                pairingCode = pairingInput,
+                isPairing = isPairing,
+                onPairingCodeChange = { pairingInput = it },
+                onPairDevice = {
+                    val activeSession = session
+                    if (activeSession == null || isPairing) {
+                        vaultLoadError = "Sign in again before pairing this device."
+                    } else {
+                        isPairing = true
+                        scope.launch {
+                            val paired = runCatching {
+                                val recoveredKey = VaultApiClient.recoverVaultKey(
+                                    baseUrl = srvbackUrl,
+                                    token = activeSession.token,
+                                    firebaseUid = activeSession.userId,
+                                    pairingCode = pairingInput
+                                ).getOrThrow()
+                                try {
+                                    vaultKeyStorage.storeRecoveredKey(activeSession.userId, recoveredKey)
+                                    val loadedItems = VaultApiClient.fetchSrvbackVault(
+                                        baseUrl = srvbackUrl,
+                                        token = activeSession.token,
+                                        firebaseUid = activeSession.userId,
+                                        vaultKey = recoveredKey
+                                    ).getOrThrow()
+                                    recoveredKey to loadedItems
+                                } catch (error: Throwable) {
+                                    recoveredKey.fill(0)
+                                    throw error
+                                }
+                            }
+                            paired.onSuccess { (recoveredKey, loadedItems) ->
+                                if (session?.userId == activeSession.userId) {
+                                    vaultKey?.fill(0)
+                                    vaultKey = recoveredKey
+                                    vaultItems = loadedItems
+                                    selectedItemId = null
+                                    pairingInput = ""
+                                    requiresPairing = false
+                                    isPairing = false
+                                    stage = AuthStage.UNLOCKED
+                                } else {
+                                    recoveredKey.fill(0)
+                                    isPairing = false
+                                }
+                            }.onFailure { error ->
+                                isPairing = false
+                                vaultLoadError = error.message ?: "Could not recover the vault key."
+                            }
+                        }
+                    }
+                },
                 onRetry = {
                     vaultLoadError = null
                     retryAttempt += 1
@@ -151,6 +223,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     session = null
                     vaultItems = emptyList()
                     selectedItemId = null
+                    pairingInput = ""
+                    requiresPairing = false
                     stage = AuthStage.SIGNED_OUT
                 }
             )
@@ -167,6 +241,25 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                 onOpenCreate = { showCreateDialog = true },
                 onOpenGenerator = { showGeneratorDialog = true },
                 onOpenCsv = { showCsvDialog = true },
+                onAddTrustedDevice = {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before adding a trusted device."
+                    } else {
+                        scope.launch {
+                            VaultApiClient.createDevicePairingCode(
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey
+                            ).onSuccess { pairingCodeToShow = it }
+                                .onFailure { error ->
+                                    operationError = error.message ?: "Could not create a device pairing code."
+                                }
+                        }
+                    }
+                },
                 onDeleteItem = { target ->
                     val activeSession = session
                     val activeKey = vaultKey
@@ -210,11 +303,15 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     }
                 },
                 onLock = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
                     selectedItemId = null
                     vaultItems = emptyList()
                     vaultKey?.fill(0)
                     vaultKey = null
-                    stage = AuthStage.LOADING_VAULT
+                    session = null
+                    pairingInput = ""
+                    requiresPairing = false
+                    stage = AuthStage.SIGNED_OUT
                 },
                 onSignOut = {
                     scope.launch { runCatching { signOutFromGoogle(authContext) } }
@@ -253,6 +350,43 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                                 operationError = error.message ?: "Could not save the encrypted entry."
                             }
                         }
+                    }
+                }
+            )
+        }
+
+        if (pairingCodeToShow != null) {
+            val details = pairingCodeToShow!!
+            AlertDialog(
+                onDismissRequest = { pairingCodeToShow = null },
+                title = { Text("Add a trusted device") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("On the new device, sign in with the same Google account and enter this one-time code.")
+                        SelectionContainer {
+                            Text(
+                                details.code,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            "Expires at ${details.expiresAt}. The code can be claimed once. Keep it private and share it only with your trusted device.",
+                            fontSize = 12.sp,
+                            color = MutedText
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        clipboardManager.setText(AnnotatedString(details.code))
+                    }) {
+                        Text("Copy code")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pairingCodeToShow = null }) {
+                        Text("Close")
                     }
                 }
             )
