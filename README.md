@@ -82,14 +82,21 @@ key is owned by the platform storage provider:
   browser origin.
 
 The vault data key is not a login password. Google/Firebase is the only login
-mechanism. The app never silently replaces a missing device key when remote
-encrypted records exist; it refuses access instead of orphaning the old data.
+mechanism. The app never silently replaces a missing device key when remote encrypted
+records exist; it refuses access instead of orphaning the old data.
 
-**Not yet production complete:** trusted-device pairing/recovery and explicit
-migration of legacy plaintext records are still pending. A user who loses every
-device containing the vault key currently cannot recover the encrypted vault.
-Do not store critical production data until a reviewed recovery flow and
-migration path are implemented.
+Trusted-device recovery is implemented as a five-minute, single-use transfer.
+The trusted device encrypts the vault data key with a fresh random wrapping
+secret and uploads only the AES-GCM envelope. The pairing code contains the
+transfer ID and wrapping secret, and must be shared only through a trusted
+out-of-band channel. The new device must authenticate as the same Firebase UID;
+the backend atomically consumes the envelope and cannot decrypt it. A transfer
+can be claimed only once and expired transfers are rejected.
+
+**Still not production complete:** legacy plaintext migration and a reviewed
+account-wide recovery policy for the loss of every trusted device remain
+pending. Do not store critical production data until the legacy migration path
+has been tested and users have a documented recovery/export strategy.
 
 WebCrypto operations are asynchronous. Browser startup waits for KSafe's
 encrypted cache hydration before reading the device key.
