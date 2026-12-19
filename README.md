@@ -105,14 +105,18 @@ encrypted cache hydration before reading the device key.
 
 From this directory:
 
+    ./gradlew kotlinUpgradeYarnLock
     ./gradlew :composeApp:allTests
     ./gradlew :composeApp:jsBrowserProductionWebpack
     ./gradlew :composeApp:wasmJsBrowserProductionWebpack
     ./gradlew :composeApp:assembleDebug -PfirebaseWebClientId=<web-client-id> -PfirebaseAndroidAppId=<android-app-id>
 
 For Android builds, the same properties can be exported as environment
-variables. For iOS, use the `iosApp/iosApp.xcodeproj` Xcode scheme and configure
-the Firebase plist and OAuth build settings above.
+variables. When adding or changing npm dependencies for JS/Wasm, run
+`./gradlew kotlinUpgradeYarnLock` and commit the updated
+`kotlin-js-store/yarn.lock`. CI runs this task before the multiplatform test
+suite as a safety net. For iOS, use the `iosApp/iosApp.xcodeproj` Xcode scheme
+and configure the Firebase plist and OAuth build settings above.
 
 The root Docker Compose configuration builds the browser bundle and serves it
 on host port 80. For the complete local stack, environment setup, and
