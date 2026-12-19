@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,7 +33,7 @@ private val MutedText = Color(0xFF64748B)
 
 private enum class AuthStage {
     SIGNED_OUT,
-    UNLOCK_VAULT,
+    LOADING_VAULT,
     UNLOCKED
 }
 
@@ -48,7 +47,7 @@ private enum class FilterTab(val label: String, val kind: VaultKind?) {
 
 @Composable
 @Preview
-fun App() {
+fun App(vaultKeyStorage: VaultKeyStorage) {
     val colorScheme = lightColorScheme(
         primary = Emerald,
         onPrimary = Color.White,
@@ -64,6 +63,7 @@ fun App() {
         val scope = rememberCoroutineScope()
         var stage by remember { mutableStateOf(AuthStage.SIGNED_OUT) }
         var session by remember { mutableStateOf<AuthSession?>(null) }
+        var vaultKey by remember { mutableStateOf<ByteArray?>(null) }
         var srvbackUrl by remember { mutableStateOf("http://localhost:8080") }
         var activeTab by remember { mutableStateOf(FilterTab.ALL) }
         var searchQuery by remember { mutableStateOf("") }
@@ -72,32 +72,82 @@ fun App() {
         var showCreateDialog by remember { mutableStateOf(false) }
         var showGeneratorDialog by remember { mutableStateOf(false) }
         var showCsvDialog by remember { mutableStateOf(false) }
+        var vaultLoadError by remember { mutableStateOf<String?>(null) }
+        var operationError by remember { mutableStateOf<String?>(null) }
+        var retryAttempt by remember { mutableStateOf(0) }
+
+        LaunchedEffect(stage, session?.userId, retryAttempt) {
+            if (stage != AuthStage.LOADING_VAULT) return@LaunchedEffect
+            val activeSession = session
+            if (activeSession == null || activeSession.userId.isBlank() || activeSession.token.isBlank()) {
+                vaultLoadError = "The verified Google session is missing. Sign in again."
+                return@LaunchedEffect
+            }
+
+            vaultLoadError = null
+            val result = runCatching {
+                vaultKeyStorage.prepare()
+
+                val existingKey = vaultKeyStorage.loadExisting(activeSession.userId)
+                val activeKey = existingKey ?: run {
+                    val remoteIsEmpty = VaultApiClient.remoteVaultIsEmpty(
+                        srvbackUrl,
+                        activeSession.token
+                    ).getOrThrow()
+                    vaultKeyStorage.provisionForEmptyVault(activeSession.userId, remoteIsEmpty)
+                }
+
+                val loadedItems = VaultApiClient.fetchSrvbackVault(
+                    baseUrl = srvbackUrl,
+                    token = activeSession.token,
+                    firebaseUid = activeSession.userId,
+                    vaultKey = activeKey
+                ).getOrThrow()
+
+                activeKey to loadedItems
+            }
+
+            result.onSuccess { (activeKey, loadedItems) ->
+                if (session?.userId == activeSession.userId) {
+                    vaultKey?.fill(0)
+                    vaultKey = activeKey
+                    vaultItems = loadedItems
+                    selectedItemId = null
+                    stage = AuthStage.UNLOCKED
+                } else {
+                    activeKey.fill(0)
+                }
+            }.onFailure { error ->
+                vaultLoadError = error.message ?: "Could not safely open the encrypted vault."
+            }
+        }
 
         when (stage) {
             AuthStage.SIGNED_OUT -> LoginScreen(
                 srvbackUrl = srvbackUrl,
                 onAuthenticated = { authSession ->
+                    vaultKey?.fill(0)
+                    vaultKey = null
+                    vaultItems = emptyList()
                     session = authSession
-                    stage = AuthStage.UNLOCK_VAULT
+                    vaultLoadError = null
+                    stage = AuthStage.LOADING_VAULT
                 }
             )
 
-            AuthStage.UNLOCK_VAULT -> MasterKeyScreen(
-                email = session?.email ?: "",
-                onUnlock = {
-                    stage = AuthStage.UNLOCKED
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
-                        scope.launch {
-                            VaultApiClient.fetchSrvbackVault(srvbackUrl, s.token).onSuccess { loaded ->
-                                if (loaded.isNotEmpty()) vaultItems = loaded
-                            }
-                        }
-                    }
+            AuthStage.LOADING_VAULT -> VaultLoadingScreen(
+                email = session?.email.orEmpty(),
+                error = vaultLoadError,
+                onRetry = {
+                    vaultLoadError = null
+                    retryAttempt += 1
                 },
-                onSwitchAccount = {
+                onSignOut = {
+                    vaultKey?.fill(0)
+                    vaultKey = null
                     session = null
                     vaultItems = emptyList()
+                    selectedItemId = null
                     stage = AuthStage.SIGNED_OUT
                 }
             )
@@ -115,26 +165,58 @@ fun App() {
                 onOpenGenerator = { showGeneratorDialog = true },
                 onOpenCsv = { showCsvDialog = true },
                 onDeleteItem = { target ->
-                    vaultItems = vaultItems.filterNot { it.id == target.id }
-                    if (selectedItemId == target.id) selectedItemId = null
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before deleting an item."
+                    } else {
                         scope.launch {
-                            VaultApiClient.deleteSrvbackItem(srvbackUrl, s.token, target.id)
+                            VaultApiClient.deleteSrvbackItem(
+                                srvbackUrl,
+                                activeSession.token,
+                                target.id
+                            ).onSuccess {
+                                vaultItems = vaultItems.filterNot { it.id == target.id }
+                                if (selectedItemId == target.id) selectedItemId = null
+                            }.onFailure { error ->
+                                operationError = error.message ?: "Could not delete the encrypted entry."
+                            }
                         }
                     }
                 },
                 onToggleFavorite = { target ->
-                    vaultItems = vaultItems.map {
-                        if (it.id == target.id) it.copy(favorite = !it.favorite) else it
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before changing favorites."
+                    } else {
+                        val updatedItem = target.copy(favorite = !target.favorite)
+                        scope.launch {
+                            VaultApiClient.updateSrvbackItem(
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey,
+                                item = updatedItem
+                            ).onSuccess { saved ->
+                                vaultItems = vaultItems.map { if (it.id == target.id) saved else it }
+                            }.onFailure { error ->
+                                operationError = error.message ?: "Could not update the encrypted entry."
+                            }
+                        }
                     }
                 },
                 onLock = {
                     selectedItemId = null
-                    stage = AuthStage.UNLOCK_VAULT
+                    vaultItems = emptyList()
+                    vaultKey?.fill(0)
+                    vaultKey = null
+                    stage = AuthStage.LOADING_VAULT
                 },
                 onSignOut = {
                     selectedItemId = null
+                    vaultKey?.fill(0)
+                    vaultKey = null
                     session = null
                     vaultItems = emptyList()
                     stage = AuthStage.SIGNED_OUT
@@ -147,15 +229,24 @@ fun App() {
                 defaultKind = activeTab.kind ?: VaultKind.CREDENTIAL,
                 onDismiss = { showCreateDialog = false },
                 onSave = { newItem ->
-                    vaultItems = listOf(newItem) + vaultItems
-                    selectedItemId = newItem.id
-                    showCreateDialog = false
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before adding an item."
+                    } else {
                         scope.launch {
-                            VaultApiClient.saveSrvbackItem(srvbackUrl, s.token, newItem).onSuccess { saved ->
-                                vaultItems = vaultItems.map { if (it.id == newItem.id) saved else it }
+                            VaultApiClient.saveSrvbackItem(
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey,
+                                item = newItem
+                            ).onSuccess { saved ->
+                                vaultItems = listOf(saved) + vaultItems
                                 selectedItemId = saved.id
+                                showCreateDialog = false
+                            }.onFailure { error ->
+                                operationError = error.message ?: "Could not save the encrypted entry."
                             }
                         }
                     }
@@ -172,17 +263,93 @@ fun App() {
                 items = vaultItems,
                 onDismiss = { showCsvDialog = false },
                 onImport = { imported ->
-                    vaultItems = imported + vaultItems
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before importing."
+                    } else {
                         scope.launch {
-                            imported.forEach { item ->
-                                VaultApiClient.saveSrvbackItem(srvbackUrl, s.token, item)
+                            val savedItems = mutableListOf<VaultItem>()
+                            var failure: Throwable? = null
+                            for (item in imported) {
+                                val saved = VaultApiClient.saveSrvbackItem(
+                                    baseUrl = srvbackUrl,
+                                    token = activeSession.token,
+                                    firebaseUid = activeSession.userId,
+                                    vaultKey = activeKey,
+                                    item = item
+                                )
+                                saved.onSuccess { savedItems += it }
+                                    .onFailure { error ->
+                                        failure = error
+                                        return@forEach
+                                    }
+                                if (failure != null) break
+                            }
+                            if (savedItems.isNotEmpty()) vaultItems = savedItems + vaultItems
+                            if (failure == null) {
+                                showCsvDialog = false
+                            } else {
+                                operationError = "Imported ${savedItems.size} of ${imported.size} entries. ${failure?.message.orEmpty()}"
                             }
                         }
                     }
                 }
             )
+        }
+
+        if (operationError != null) {
+            AlertDialog(
+                onDismissRequest = { operationError = null },
+                title = { Text("Vault operation failed") },
+                text = { Text(operationError.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = { operationError = null }) {
+                        Text("OK")
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VaultLoadingScreen(
+    email: String,
+    error: String?,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(CanvasBg).safeContentPadding().padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color.White,
+            border = androidx.compose.foundation.BorderStroke(1.dp, BorderLight)
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Kripta", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Obsidian)
+                Text(email, fontSize = 13.sp, color = MutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (error == null) {
+                    CircularProgressIndicator()
+                    Text("Preparing secure device storage and loading your encrypted vault.")
+                } else {
+                    Text(error, color = Color(0xFFBE123C), fontSize = 13.sp)
+                    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                        Text("Retry")
+                    }
+                }
+                TextButton(onClick = onSignOut) {
+                    Text("Sign out")
+                }
+            }
         }
     }
 }
