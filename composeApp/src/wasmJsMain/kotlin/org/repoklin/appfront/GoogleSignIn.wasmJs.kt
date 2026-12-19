@@ -91,3 +91,48 @@ actual suspend fun signOutFromGoogle(context: Any?) {
         )
     }
 }
+
+
+@JsFun("""
+(apiKey, authDomain, projectId, appId, siteKey, onSuccess, onFailure) => {
+    (async () => {
+        if (!siteKey) throw new Error('Set FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY to enable Firebase App Check for Wasm.');
+        const appModule = await import('firebase/app');
+        const checkModule = await import('firebase/app-check');
+        const options = { apiKey, authDomain, projectId, appId };
+        const app = appModule.getApps().find(item => item.name === '[DEFAULT]')
+            || appModule.initializeApp(options);
+        const appCheck = app._kriptaAppCheck || (app._kriptaAppCheck =
+            checkModule.initializeAppCheck(app, {
+                provider: new checkModule.ReCaptchaV3Provider(siteKey),
+                isTokenAutoRefreshEnabled: true
+            }));
+        const result = await checkModule.getToken(appCheck, false);
+        if (!result || !result.token) throw new Error('Firebase App Check did not return a token.');
+        onSuccess(result.token);
+    })().catch(error => onFailure(String(error && error.message ? error.message : error)));
+}
+""")
+private fun startWasmAppCheckToken(
+    apiKey: String,
+    authDomain: String,
+    projectId: String,
+    appId: String,
+    siteKey: String,
+    onSuccess: (String) -> Unit,
+    onFailure: (String) -> Unit
+) {
+    error("JavaScript implementation is supplied by @JsFun.")
+}
+
+actual suspend fun getFirebaseAppCheckToken(): String = suspendCoroutine { continuation ->
+    startWasmAppCheckToken(
+        FirebaseConfig.API_KEY,
+        FirebaseConfig.AUTH_DOMAIN,
+        FirebaseConfig.PROJECT_ID,
+        FirebaseConfig.APP_ID,
+        FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY,
+        onSuccess = { continuation.resume(it) },
+        onFailure = { continuation.resumeWithException(IllegalStateException(it)) }
+    )
+}
