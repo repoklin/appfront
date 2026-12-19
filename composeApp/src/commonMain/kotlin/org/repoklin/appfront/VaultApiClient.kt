@@ -34,7 +34,7 @@ object VaultApiClient {
 
     suspend fun remoteVaultIsEmpty(baseUrl: String, token: String): Result<Boolean> = runCatching {
         require(token.isNotBlank()) { "Firebase ID token is required" }
-        val response = executeHttpRequest(
+        val response = executeProtectedHttpRequest(
             url = "${baseUrl.trimEnd('/')}/api/vault",
             method = "GET",
             bearerToken = token
@@ -64,7 +64,7 @@ object VaultApiClient {
         require(vaultKey.size == 32) { "A 256-bit vault key is required" }
 
         val url = "${baseUrl.trimEnd('/')}/api/vault"
-        val response = executeHttpRequest(url = url, method = "GET", bearerToken = token)
+        val response = executeProtectedHttpRequest(url = url, method = "GET", bearerToken = token)
         check(response.statusCode in 200..299) { "Could not load encrypted vault (${response.statusCode})" }
 
         SimpleJson.parseArray(response.body).map { row ->
@@ -214,7 +214,7 @@ object VaultApiClient {
             "favorite" to false
         )
         val suffix = if (method == "PUT") "/$entryId" else ""
-        val response = executeHttpRequest(
+        val response = executeProtectedHttpRequest(
             url = "${baseUrl.trimEnd('/')}/api/vault$suffix",
             method = method,
             body = body,
@@ -237,7 +237,7 @@ object VaultApiClient {
         }
         return runCatching {
             val url = "${baseUrl.trimEnd('/')}/api/vault/$itemId"
-            val response = executeHttpRequest(url = url, method = "DELETE", bearerToken = token)
+            val response = executeProtectedHttpRequest(url = url, method = "DELETE", bearerToken = token)
             check(response.statusCode in 200..299) { "Could not delete vault entry (${response.statusCode})" }
             Unit
         }
