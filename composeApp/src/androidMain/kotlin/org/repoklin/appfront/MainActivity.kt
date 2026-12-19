@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
 
         val vaultKeyStorage = createPlatformVaultKeyStorage(applicationContext)
         setContent {
-            App(vaultKeyStorage)
+            App(vaultKeyStorage, this)
         }
     }
 }
@@ -23,5 +23,5 @@ class MainActivity : ComponentActivity() {
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    App(createPlatformVaultKeyStorage(LocalContext.current))
+    App(createPlatformVaultKeyStorage(LocalContext.current), LocalContext.current)
 }
