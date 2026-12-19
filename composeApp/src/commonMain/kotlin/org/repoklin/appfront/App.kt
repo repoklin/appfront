@@ -190,7 +190,11 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                                     pairingCode = pairingInput
                                 ).getOrThrow()
                                 try {
-                                    vaultKeyStorage.storeRecoveredKey(activeSession.userId, recoveredKey)
+                                    vaultKeyStorage.storeRecoveredKey(
+                                        firebaseUid = activeSession.userId,
+                                        recoveredKey = recoveredKey,
+                                        replaceExistingAfterVerifiedTransfer = true
+                                    )
                                     val loadedItems = VaultApiClient.fetchSrvbackVault(
                                         baseUrl = srvbackUrl,
                                         token = activeSession.token,
