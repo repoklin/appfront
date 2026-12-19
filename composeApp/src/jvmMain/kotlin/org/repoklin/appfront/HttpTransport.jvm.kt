@@ -13,7 +13,8 @@ actual suspend fun executeHttpRequest(
     url: String,
     method: String,
     body: String?,
-    bearerToken: String?
+    bearerToken: String?,
+    appCheckToken: String?
 ): HttpResponseData = suspendCoroutine { cont ->
     thread(start = true) {
         var conn: HttpURLConnection? = null
@@ -25,6 +26,9 @@ actual suspend fun executeHttpRequest(
                 setRequestProperty("Content-Type", "application/json")
                 if (!bearerToken.isNullOrBlank()) {
                     setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+                if (!appCheckToken.isNullOrBlank()) {
+                    setRequestProperty("X-Firebase-AppCheck", appCheckToken)
                 }
                 if (body != null && (method == "POST" || method == "PUT")) {
                     doOutput = true
@@ -48,3 +52,8 @@ actual suspend fun executeHttpRequest(
         }
     }
 }
+
+actual suspend fun getFirebaseAppCheckToken(): String =
+    System.getenv("FIREBASE_DESKTOP_APPCHECK_DEBUG_TOKEN")
+        ?.takeIf { it.isNotBlank() }
+        ?: error("Desktop protected API access requires a registered Firebase App Check debug token in FIREBASE_DESKTOP_APPCHECK_DEBUG_TOKEN. A production desktop attestation provider is not configured.")
