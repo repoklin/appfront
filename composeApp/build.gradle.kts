@@ -56,6 +56,13 @@ kotlin {
     }
 }
 
+val firebaseWebClientId = providers.gradleProperty("firebaseWebClientId")
+    .orElse(providers.environmentVariable("FIREBASE_WEB_CLIENT_ID"))
+    .getOrElse("")
+val firebaseAndroidAppId = providers.gradleProperty("firebaseAndroidAppId")
+    .orElse(providers.environmentVariable("FIREBASE_ANDROID_APP_ID"))
+    .getOrElse("")
+
 android {
     namespace = "org.repoklin.appfront"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -65,14 +72,8 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
-        val webClientId = providers.gradleProperty("firebaseWebClientId")
-        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$webClientId\"")
-            .getOrElse("")
-        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$webClientId\")
-        val androidAppId = providers.gradleProperty("firebaseAndroidAppId")
-            .orElse(providers.environmentVariable("FIREBASE_ANDROID_APP_ID"))
-            .getOrElse("")
-        buildConfigField("String", "FIREBASE_ANDROID_APP_ID", "\"$androidAppId\"")
+        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$firebaseWebClientId\")
+        buildConfigField("String", "FIREBASE_ANDROID_APP_ID", "\"$firebaseAndroidAppId\")
     }
     buildFeatures { buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
@@ -82,7 +83,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 }
-
 dependencies { debugImplementation(compose.uiTooling) }
 
 compose.desktop {
