@@ -275,9 +275,11 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     } else {
                         scope.launch {
                             VaultApiClient.deleteSrvbackItem(
-                                srvbackUrl,
-                                activeSession.token,
-                                target.id
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey,
+                                itemId = target.id
                             ).onSuccess {
                                 vaultItems = vaultItems.filterNot { it.id == target.id }
                                 if (selectedItemId == target.id) selectedItemId = null
