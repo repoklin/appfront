@@ -51,7 +51,7 @@ object VaultCrypto {
         require(keyBytes.size == KEY_BYTES) { "Vault key must be 256 bits." }
         require(plaintext.isNotEmpty()) { "Vault content cannot be empty." }
         val key = aesGcm.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, keyBytes)
-        val combined = key.cipher().encryptBlocking(
+        val combined = key.cipher().encrypt(
             plaintext = plaintext,
             associatedData = associatedData(firebaseUid, entryId)
         )
@@ -79,7 +79,7 @@ object VaultCrypto {
         }
         val key = aesGcm.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, keyBytes)
         val combined = payload.nonce + payload.ciphertext
-        return key.cipher().decryptBlocking(
+        return key.cipher().decrypt(
             ciphertext = combined,
             associatedData = associatedData(firebaseUid, entryId)
         )
