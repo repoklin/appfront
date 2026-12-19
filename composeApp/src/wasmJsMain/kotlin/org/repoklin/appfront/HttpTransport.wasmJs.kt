@@ -5,7 +5,7 @@ package org.repoklin.appfront
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlin.js.ExperimentalWasmJsInterop
-import kotlin.js.JsFun
+import kotlin.JsFun
 
 @JsFun("""
 (url, method, body, bearerToken, appCheckToken, onSuccess, onFailure) => {
@@ -20,7 +20,7 @@ import kotlin.js.JsFun
         .catch(error => onFailure(String(error && error.message ? error.message : error)));
 }
 """)
-private fun performWasmFetch(
+private external fun performWasmFetch(
     url: String,
     method: String,
     body: String?,
@@ -28,9 +28,7 @@ private fun performWasmFetch(
     appCheckToken: String?,
     onSuccess: (Int, String) -> Unit,
     onFailure: (String) -> Unit
-) {
-    error("JavaScript implementation is supplied by @JsFun.")
-}
+)
 
 actual suspend fun executeHttpRequest(
     url: String,
