@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +35,7 @@ private val MutedText = Color(0xFF64748B)
 
 private enum class AuthStage {
     SIGNED_OUT,
-    UNLOCK_VAULT,
+    LOADING_VAULT,
     UNLOCKED
 }
 
@@ -48,7 +49,7 @@ private enum class FilterTab(val label: String, val kind: VaultKind?) {
 
 @Composable
 @Preview
-fun App() {
+fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
     val colorScheme = lightColorScheme(
         primary = Emerald,
         onPrimary = Color.White,
@@ -64,6 +65,7 @@ fun App() {
         val scope = rememberCoroutineScope()
         var stage by remember { mutableStateOf(AuthStage.SIGNED_OUT) }
         var session by remember { mutableStateOf<AuthSession?>(null) }
+        var vaultKey by remember { mutableStateOf<ByteArray?>(null) }
         var srvbackUrl by remember { mutableStateOf("http://localhost:8080") }
         var activeTab by remember { mutableStateOf(FilterTab.ALL) }
         var searchQuery by remember { mutableStateOf("") }
@@ -72,32 +74,164 @@ fun App() {
         var showCreateDialog by remember { mutableStateOf(false) }
         var showGeneratorDialog by remember { mutableStateOf(false) }
         var showCsvDialog by remember { mutableStateOf(false) }
+        var requiresPairing by remember { mutableStateOf(false) }
+        var pairingInput by remember { mutableStateOf("") }
+        var isPairing by remember { mutableStateOf(false) }
+        var pairingCodeToShow by remember { mutableStateOf<DevicePairingCode?>(null) }
+        val clipboardManager = LocalClipboardManager.current
+        var vaultLoadError by remember { mutableStateOf<String?>(null) }
+        var operationError by remember { mutableStateOf<String?>(null) }
+        var retryAttempt by remember { mutableStateOf(0) }
+
+        LaunchedEffect(stage, session?.userId, retryAttempt) {
+            if (stage != AuthStage.LOADING_VAULT) return@LaunchedEffect
+            val activeSession = session
+            if (activeSession == null || activeSession.userId.isBlank() || activeSession.token.isBlank()) {
+                vaultLoadError = "The verified Google session is missing. Sign in again."
+                return@LaunchedEffect
+            }
+
+            vaultLoadError = null
+            requiresPairing = false
+            var pairingRequiredForThisAttempt = false
+            val result = runCatching {
+                vaultKeyStorage.prepare()
+
+                val existingKey = vaultKeyStorage.loadExisting(activeSession.userId)
+                val activeKey = existingKey ?: run {
+                    val remoteIsEmpty = VaultApiClient.remoteVaultIsEmpty(
+                        srvbackUrl,
+                        activeSession.token
+                    ).getOrThrow()
+                    if (!remoteIsEmpty) {
+                        pairingRequiredForThisAttempt = true
+                        error("This account already has encrypted records and needs a trusted-device pairing code.")
+                    }
+                    vaultKeyStorage.provisionForEmptyVault(activeSession.userId, remoteIsEmpty)
+                }
+
+                VaultApiClient.registerVaultKey(
+                    baseUrl = srvbackUrl,
+                    token = activeSession.token,
+                    firebaseUid = activeSession.userId,
+                    vaultKey = activeKey
+                ).getOrThrow()
+
+                val loadedItems = VaultApiClient.fetchSrvbackVault(
+                    baseUrl = srvbackUrl,
+                    token = activeSession.token,
+                    firebaseUid = activeSession.userId,
+                    vaultKey = activeKey
+                ).getOrThrow()
+
+                activeKey to loadedItems
+            }
+
+            result.onSuccess { (activeKey, loadedItems) ->
+                if (session?.userId == activeSession.userId) {
+                    vaultKey?.fill(0)
+                    vaultKey = activeKey
+                    vaultItems = loadedItems
+                    selectedItemId = null
+                    requiresPairing = false
+                    pairingInput = ""
+                    stage = AuthStage.UNLOCKED
+                } else {
+                    activeKey.fill(0)
+                }
+            }.onFailure { error ->
+                requiresPairing = pairingRequiredForThisAttempt
+                vaultLoadError = if (pairingRequiredForThisAttempt) {
+                    "This account already has encrypted vault records. Enter the one-time code from a trusted device to recover access."
+                } else {
+                    error.message ?: "Could not safely open the encrypted vault."
+                }
+            }
+        }
 
         when (stage) {
             AuthStage.SIGNED_OUT -> LoginScreen(
                 srvbackUrl = srvbackUrl,
+                authContext = authContext,
                 onAuthenticated = { authSession ->
+                    vaultKey?.fill(0)
+                    vaultKey = null
+                    vaultItems = emptyList()
                     session = authSession
-                    stage = AuthStage.UNLOCK_VAULT
+                    vaultLoadError = null
+                    stage = AuthStage.LOADING_VAULT
                 }
             )
 
-            AuthStage.UNLOCK_VAULT -> MasterKeyScreen(
-                email = session?.email ?: "",
-                onUnlock = {
-                    stage = AuthStage.UNLOCKED
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+            AuthStage.LOADING_VAULT -> VaultLoadingScreen(
+                email = session?.email.orEmpty(),
+                error = vaultLoadError,
+                requiresPairing = requiresPairing,
+                pairingCode = pairingInput,
+                isPairing = isPairing,
+                onPairingCodeChange = { pairingInput = it },
+                onPairDevice = {
+                    val activeSession = session
+                    if (activeSession == null || isPairing) {
+                        vaultLoadError = "Sign in again before pairing this device."
+                    } else {
+                        isPairing = true
                         scope.launch {
-                            VaultApiClient.fetchSrvbackVault(srvbackUrl, s.token).onSuccess { loaded ->
-                                if (loaded.isNotEmpty()) vaultItems = loaded
+                            val paired = runCatching {
+                                val recoveredKey = VaultApiClient.recoverVaultKey(
+                                    baseUrl = srvbackUrl,
+                                    token = activeSession.token,
+                                    firebaseUid = activeSession.userId,
+                                    pairingCode = pairingInput
+                                ).getOrThrow()
+                                try {
+                                    vaultKeyStorage.storeRecoveredKey(activeSession.userId, recoveredKey)
+                                    val loadedItems = VaultApiClient.fetchSrvbackVault(
+                                        baseUrl = srvbackUrl,
+                                        token = activeSession.token,
+                                        firebaseUid = activeSession.userId,
+                                        vaultKey = recoveredKey
+                                    ).getOrThrow()
+                                    recoveredKey to loadedItems
+                                } catch (error: Throwable) {
+                                    recoveredKey.fill(0)
+                                    throw error
+                                }
+                            }
+                            paired.onSuccess { (recoveredKey, loadedItems) ->
+                                if (session?.userId == activeSession.userId) {
+                                    vaultKey?.fill(0)
+                                    vaultKey = recoveredKey
+                                    vaultItems = loadedItems
+                                    selectedItemId = null
+                                    pairingInput = ""
+                                    requiresPairing = false
+                                    isPairing = false
+                                    stage = AuthStage.UNLOCKED
+                                } else {
+                                    recoveredKey.fill(0)
+                                    isPairing = false
+                                }
+                            }.onFailure { error ->
+                                isPairing = false
+                                vaultLoadError = error.message ?: "Could not recover the vault key."
                             }
                         }
                     }
                 },
-                onSwitchAccount = {
+                onRetry = {
+                    vaultLoadError = null
+                    retryAttempt += 1
+                },
+                onSignOut = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
+                    vaultKey?.fill(0)
+                    vaultKey = null
                     session = null
                     vaultItems = emptyList()
+                    selectedItemId = null
+                    pairingInput = ""
+                    requiresPairing = false
                     stage = AuthStage.SIGNED_OUT
                 }
             )
@@ -114,27 +248,83 @@ fun App() {
                 onOpenCreate = { showCreateDialog = true },
                 onOpenGenerator = { showGeneratorDialog = true },
                 onOpenCsv = { showCsvDialog = true },
-                onDeleteItem = { target ->
-                    vaultItems = vaultItems.filterNot { it.id == target.id }
-                    if (selectedItemId == target.id) selectedItemId = null
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+                onAddTrustedDevice = {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before adding a trusted device."
+                    } else {
                         scope.launch {
-                            VaultApiClient.deleteSrvbackItem(srvbackUrl, s.token, target.id)
+                            VaultApiClient.createDevicePairingCode(
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey
+                            ).onSuccess { pairingCodeToShow = it }
+                                .onFailure { error ->
+                                    operationError = error.message ?: "Could not create a device pairing code."
+                                }
+                        }
+                    }
+                },
+                onDeleteItem = { target ->
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before deleting an item."
+                    } else {
+                        scope.launch {
+                            VaultApiClient.deleteSrvbackItem(
+                                srvbackUrl,
+                                activeSession.token,
+                                target.id
+                            ).onSuccess {
+                                vaultItems = vaultItems.filterNot { it.id == target.id }
+                                if (selectedItemId == target.id) selectedItemId = null
+                            }.onFailure { error ->
+                                operationError = error.message ?: "Could not delete the encrypted entry."
+                            }
                         }
                     }
                 },
                 onToggleFavorite = { target ->
-                    vaultItems = vaultItems.map {
-                        if (it.id == target.id) it.copy(favorite = !it.favorite) else it
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before changing favorites."
+                    } else {
+                        val updatedItem = target.copy(favorite = !target.favorite)
+                        scope.launch {
+                            VaultApiClient.updateSrvbackItem(
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey,
+                                item = updatedItem
+                            ).onSuccess { saved ->
+                                vaultItems = vaultItems.map { if (it.id == target.id) saved else it }
+                            }.onFailure { error ->
+                                operationError = error.message ?: "Could not update the encrypted entry."
+                            }
+                        }
                     }
                 },
                 onLock = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
                     selectedItemId = null
-                    stage = AuthStage.UNLOCK_VAULT
+                    vaultItems = emptyList()
+                    vaultKey?.fill(0)
+                    vaultKey = null
+                    session = null
+                    pairingInput = ""
+                    requiresPairing = false
+                    stage = AuthStage.SIGNED_OUT
                 },
                 onSignOut = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
                     selectedItemId = null
+                    vaultKey?.fill(0)
+                    vaultKey = null
                     session = null
                     vaultItems = emptyList()
                     stage = AuthStage.SIGNED_OUT
@@ -147,17 +337,63 @@ fun App() {
                 defaultKind = activeTab.kind ?: VaultKind.CREDENTIAL,
                 onDismiss = { showCreateDialog = false },
                 onSave = { newItem ->
-                    vaultItems = listOf(newItem) + vaultItems
-                    selectedItemId = newItem.id
-                    showCreateDialog = false
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before adding an item."
+                    } else {
                         scope.launch {
-                            VaultApiClient.saveSrvbackItem(srvbackUrl, s.token, newItem).onSuccess { saved ->
-                                vaultItems = vaultItems.map { if (it.id == newItem.id) saved else it }
+                            VaultApiClient.saveSrvbackItem(
+                                baseUrl = srvbackUrl,
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey,
+                                item = newItem
+                            ).onSuccess { saved ->
+                                vaultItems = listOf(saved) + vaultItems
                                 selectedItemId = saved.id
+                                showCreateDialog = false
+                            }.onFailure { error ->
+                                operationError = error.message ?: "Could not save the encrypted entry."
                             }
                         }
+                    }
+                }
+            )
+        }
+
+        if (pairingCodeToShow != null) {
+            val details = pairingCodeToShow!!
+            AlertDialog(
+                onDismissRequest = { pairingCodeToShow = null },
+                title = { Text("Add a trusted device") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("On the new device, sign in with the same Google account and enter this one-time code.")
+                        SelectionContainer {
+                            Text(
+                                details.code,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            "Expires at ${details.expiresAt}. The code can be claimed once. Keep it private and share it only with your trusted device.",
+                            fontSize = 12.sp,
+                            color = MutedText
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        clipboardManager.setText(AnnotatedString(details.code))
+                    }) {
+                        Text("Copy code")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pairingCodeToShow = null }) {
+                        Text("Close")
                     }
                 }
             )
@@ -172,14 +408,49 @@ fun App() {
                 items = vaultItems,
                 onDismiss = { showCsvDialog = false },
                 onImport = { imported ->
-                    vaultItems = imported + vaultItems
-                    val s = session
-                    if (s != null && s.source == "srvback" && s.token.isNotBlank()) {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    if (activeSession == null || activeKey == null) {
+                        operationError = "The vault is locked. Reopen it before importing."
+                    } else {
                         scope.launch {
-                            imported.forEach { item ->
-                                VaultApiClient.saveSrvbackItem(srvbackUrl, s.token, item)
+                            val savedItems = mutableListOf<VaultItem>()
+                            var failure: Throwable? = null
+                            for (item in imported) {
+                                val saved = VaultApiClient.saveSrvbackItem(
+                                    baseUrl = srvbackUrl,
+                                    token = activeSession.token,
+                                    firebaseUid = activeSession.userId,
+                                    vaultKey = activeKey,
+                                    item = item
+                                )
+                                if (saved.isSuccess) {
+                                    savedItems += saved.getOrThrow()
+                                } else {
+                                    failure = saved.exceptionOrNull()
+                                    break
+                                }
+                            }
+                            if (savedItems.isNotEmpty()) vaultItems = savedItems + vaultItems
+                            if (failure == null) {
+                                showCsvDialog = false
+                            } else {
+                                operationError = "Imported ${savedItems.size} of ${imported.size} entries. ${failure?.message.orEmpty()}"
                             }
                         }
+                    }
+                }
+            )
+        }
+
+        if (operationError != null) {
+            AlertDialog(
+                onDismissRequest = { operationError = null },
+                title = { Text("Vault operation failed") },
+                text = { Text(operationError.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = { operationError = null }) {
+                        Text("OK")
                     }
                 }
             )
@@ -188,8 +459,75 @@ fun App() {
 }
 
 @Composable
+private fun VaultLoadingScreen(
+    email: String,
+    error: String?,
+    requiresPairing: Boolean,
+    pairingCode: String,
+    isPairing: Boolean,
+    onPairingCodeChange: (String) -> Unit,
+    onPairDevice: () -> Unit,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(CanvasBg).safeContentPadding().padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color.White,
+            border = androidx.compose.foundation.BorderStroke(1.dp, BorderLight)
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Kripta", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Obsidian)
+                Text(email, fontSize = 13.sp, color = MutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (error == null) {
+                    CircularProgressIndicator()
+                    Text("Preparing secure device storage and loading your encrypted vault.")
+                } else {
+                    Text(error, color = Color(0xFFBE123C), fontSize = 13.sp)
+                    if (requiresPairing) {
+                        OutlinedTextField(
+                            value = pairingCode,
+                            onValueChange = onPairingCodeChange,
+                            label = { Text("Trusted device pairing code") },
+                            placeholder = { Text("KRIPTA1...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isPairing
+                        )
+                        Button(
+                            onClick = onPairDevice,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = pairingCode.isNotBlank() && !isPairing
+                        ) {
+                            if (isPairing) CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                            else Text("Recover vault on this device")
+                        }
+                    } else {
+                        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                            Text("Retry")
+                        }
+                    }
+                }
+                TextButton(onClick = onSignOut) {
+                    Text("Sign out")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LoginScreen(
     srvbackUrl: String,
+    authContext: Any?,
     onAuthenticated: (AuthSession) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -231,7 +569,7 @@ private fun LoginScreen(
                         loading = true
                         errorMsg = null
                         scope.launch {
-                            signInWithGoogle()
+                            signInWithGoogle(authContext)
                                 .onSuccess { identity ->
                                     VaultApiClient.loginFirebaseToken(srvbackUrl, identity.idToken)
                                         .onSuccess { onAuthenticated(it) }
@@ -253,89 +591,6 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun MasterKeyScreen(
-    email: String,
-    onUnlock: (String) -> Unit,
-    onSwitchAccount: () -> Unit
-) {
-    var passphrase by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CanvasBg)
-            .safeContentPadding()
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = Color.White,
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderLight)
-        ) {
-            Column(
-                modifier = Modifier.padding(28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Kripta", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(email, fontSize = 12.sp, color = MutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = onSwitchAccount) {
-                        Text("Trocar conta")
-                    }
-                }
-
-                Text("Desbloquear cofre", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Digite sua Chave Mestra para abrir seus registros.",
-                    fontSize = 14.sp,
-                    color = MutedText
-                )
-
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = {
-                        passphrase = it
-                        errorMsg = null
-                    },
-                    label = { Text("Chave Mestra") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = Color(0xFFBE123C), fontSize = 13.sp)
-                }
-
-                Button(
-                    onClick = {
-                        if (passphrase.length < 4) {
-                            errorMsg = "Use pelo menos 4 caracteres."
-                        } else {
-                            onUnlock(passphrase)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Emerald)
-                ) {
-                    Text("Desbloquear", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun VaultWorkspace(
     userEmail: String,
     activeTab: FilterTab,
@@ -348,6 +603,7 @@ private fun VaultWorkspace(
     onOpenCreate: () -> Unit,
     onOpenGenerator: () -> Unit,
     onOpenCsv: () -> Unit,
+    onAddTrustedDevice: () -> Unit,
     onDeleteItem: (VaultItem) -> Unit,
     onToggleFavorite: (VaultItem) -> Unit,
     onLock: () -> Unit,
@@ -422,6 +678,9 @@ private fun VaultWorkspace(
                         }
                         TextButton(onClick = onOpenCsv, modifier = Modifier.fillMaxWidth()) {
                             Text("Importar / Exportar CSV", modifier = Modifier.fillMaxWidth())
+                        }
+                        TextButton(onClick = onAddTrustedDevice, modifier = Modifier.fillMaxWidth()) {
+                            Text("Adicionar dispositivo confiável", modifier = Modifier.fillMaxWidth())
                         }
                     }
 
@@ -529,6 +788,7 @@ private fun VaultWorkspace(
                                 Text("Kripta", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Obsidian)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(onClick = onOpenCsv) { Text("CSV", fontSize = 12.sp) }
+                                    TextButton(onClick = onAddTrustedDevice) { Text("Vincular", fontSize = 12.sp) }
                                     TextButton(onClick = onOpenGenerator) { Text("Gerar", fontSize = 12.sp) }
                                     Button(
                                         onClick = onOpenCreate,
