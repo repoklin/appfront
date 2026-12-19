@@ -109,4 +109,31 @@ class ComposeAppCommonTest {
         assertFails { VaultBase64.decode("A===") }
         assertFails { VaultBase64.decode("AA=A") }
     }
+
+    @Test
+    fun trustedDeviceKeyEnvelopeCanOnlyBeOpenedWithThePairingSecretAndIdentity() = runTest {
+        val vaultKey = VaultCrypto.generateVaultKey()
+        val pairingSecret = dev.whyoleg.cryptography.random.CryptographyRandom.Default.nextBytes(32)
+        val uid = "firebase-user-123"
+        val transferId = VaultCrypto.generateEntryId()
+        val envelope = VaultCrypto.encrypt(pairingSecret, vaultKey, uid, transferId)
+
+        val recovered = VaultCrypto.decrypt(pairingSecret, envelope, uid, transferId)
+        assertContentEquals(vaultKey, recovered)
+        assertFails {
+            VaultCrypto.decrypt(
+                dev.whyoleg.cryptography.random.CryptographyRandom.Default.nextBytes(32),
+                envelope,
+                uid,
+                transferId
+            )
+        }
+        assertFails {
+            VaultCrypto.decrypt(pairingSecret, envelope, "another-user", transferId)
+        }
+        assertFails {
+            VaultCrypto.decrypt(pairingSecret, envelope, uid, VaultCrypto.generateEntryId())
+        }
+        pairingSecret.fill(0)
+    }
 }
