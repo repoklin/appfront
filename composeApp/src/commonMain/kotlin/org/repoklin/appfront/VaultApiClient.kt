@@ -47,6 +47,7 @@ object VaultApiClient {
         require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
         require(token.isNotBlank()) { "Firebase ID token is required" }
         require(vaultKey.size == 32) { "A 256-bit vault key is required" }
+        registerVaultKey(baseUrl, token, firebaseUid, vaultKey).getOrThrow()
 
         val transferId = VaultCrypto.generateEntryId()
         val wrappingKey = dev.whyoleg.cryptography.random.CryptographyRandom.Default.nextBytes(32)
@@ -142,15 +143,56 @@ object VaultApiClient {
                     server["ciphertext"]?.toString() ?: error("Transfer response is missing its ciphertext")
                 )
             )
-            VaultCrypto.decrypt(
+            val recoveredKey = VaultCrypto.decrypt(
                 keyBytes = wrappingKey,
                 payload = payload,
                 firebaseUid = firebaseUid,
                 entryId = transferId
             )
+            try {
+                registerVaultKey(baseUrl, token, firebaseUid, recoveredKey).getOrThrow()
+                recoveredKey
+            } catch (error: Throwable) {
+                recoveredKey.fill(0)
+                throw error
+            }
         } finally {
             wrappingKey.fill(0)
         }
+    }
+
+    suspend fun registerVaultKey(
+        baseUrl: String,
+        token: String,
+        firebaseUid: String,
+        vaultKey: ByteArray
+    ): Result<String> = runCatching {
+        require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+        require(token.isNotBlank()) { "Firebase ID token is required" }
+        require(vaultKey.size == 32) { "A 256-bit vault key is required" }
+
+        val fingerprint = VaultCrypto.keyFingerprint(firebaseUid, vaultKey)
+        val response = executeProtectedHttpRequest(
+            url = "${baseUrl.trimEnd('/')}/api/vault/key/initialize",
+            method = "POST",
+            body = SimpleJson.objectJson(
+                "keyFingerprint" to fingerprint,
+                "schemaVersion" to VaultCrypto.SCHEMA_VERSION
+            ),
+            bearerToken = token
+        )
+        check(response.statusCode in 200..299) {
+            if (response.statusCode == 409) {
+                "The vault is registered to another encryption key. Recover it from a trusted device."
+            } else {
+                "Could not register the vault key (${response.statusCode})"
+            }
+        }
+        val data = SimpleJson.parseObject(response.body)
+        val registered = data["keyFingerprint"]?.toString()
+            ?: error("The server did not return the registered key fingerprint")
+        check(registered == fingerprint) { "The server registered a different vault key" }
+        registered
     }
 
     suspend fun remoteVaultIsEmpty(baseUrl: String, token: String): Result<Boolean> = runCatching {
@@ -188,8 +230,14 @@ object VaultApiClient {
         val response = executeProtectedHttpRequest(url = url, method = "GET", bearerToken = token)
         check(response.statusCode in 200..299) { "Could not load encrypted vault (${response.statusCode})" }
 
+        val expectedFingerprint = VaultCrypto.keyFingerprint(firebaseUid, vaultKey)
         SimpleJson.parseArray(response.body).map { row ->
             val id = row["id"]?.toString() ?: error("Vault response is missing an entry ID")
+            val storedFingerprint = row["keyFingerprint"]?.toString()
+                ?: error("Vault response is missing its key fingerprint")
+            check(storedFingerprint == expectedFingerprint) {
+                "This record belongs to a different vault key. Pair a trusted device before opening it."
+            }
             val algorithm = row["algorithm"]?.toString() ?: error("Vault response is missing its algorithm")
             val schemaVersion = row["schemaVersion"]?.toString()?.toIntOrNull()
                 ?: error("Vault response is missing its schema version")
@@ -323,8 +371,10 @@ object VaultApiClient {
         ).encodeToByteArray()
 
         val encrypted = VaultCrypto.encrypt(vaultKey, plaintext, firebaseUid, entryId)
+        val keyFingerprint = VaultCrypto.keyFingerprint(firebaseUid, vaultKey)
         val body = SimpleJson.objectJson(
             "id" to entryId,
+            "keyFingerprint" to keyFingerprint,
             // These outer fields are deliberately generic: metadata is not plaintext user data.
             "kind" to GENERIC_SERVER_KIND,
             "title" to GENERIC_SERVER_TITLE,
