@@ -19,6 +19,8 @@ import java.security.SecureRandom
 import java.time.Duration
 import java.util.Base64
 
+@Volatile private var desktopRefreshToken: String? = null
+
 private val desktopHttpClient: HttpClient by lazy {
     HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(20))
@@ -184,9 +186,44 @@ actual suspend fun signInWithGoogle(context: Any?): Result<GoogleIdentity> = run
             val firebaseIdToken = firebaseData["idToken"]?.toString()
                 ?.takeIf { it.isNotBlank() }
                 ?: error("Firebase did not return an ID token.")
+            desktopRefreshToken = firebaseData["refreshToken"]?.toString()
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Firebase did not return a refresh token.")
             GoogleIdentity(email = email, idToken = firebaseIdToken)
         }
     }
 }
 
-actual suspend fun signOutFromGoogle(context: Any?) = Unit
+actual suspend fun signOutFromGoogle(context: Any?) {
+    desktopRefreshToken = null
+}
+
+actual fun defaultBackendBaseUrl(): String {
+    val configured = System.getenv("KRIPTA_API_BASE_URL")
+        ?.takeIf { it.isNotBlank() }
+        ?: System.getProperty("kripta.apiBaseUrl").orEmpty()
+    if (configured.isBlank()) return "http://localhost:8080"
+    val environment = System.getenv("KRIPTA_ENV").orEmpty()
+    require(environment != "production" || configured.startsWith("https://")) {
+        "Desktop production builds must use an HTTPS KRIPTA_API_BASE_URL."
+    }
+    return configured.trimEnd('/')
+}
+
+actual fun browserAppCheckSiteKey(): String = ""
+
+actual suspend fun getCurrentFirebaseIdToken(): String = withContext(Dispatchers.IO) {
+    val refresh = desktopRefreshToken?.takeIf { it.isNotBlank() }
+        ?: error("The Desktop Firebase session has expired. Sign in again.")
+    val response = sendForm(
+        "https://securetoken.googleapis.com/v1/token?key=${FirebaseConfig.API_KEY}",
+        mapOf("grant_type" to "refresh_token", "refresh_token" to refresh)
+    )
+    val data = SimpleJson.parseObject(response)
+    val idToken = data["id_token"]?.toString()?.takeIf { it.isNotBlank() }
+        ?: error("Firebase did not return a refreshed Desktop ID token.")
+    data["refresh_token"]?.toString()?.takeIf { it.isNotBlank() }?.let {
+        desktopRefreshToken = it
+    }
+    idToken
+}
