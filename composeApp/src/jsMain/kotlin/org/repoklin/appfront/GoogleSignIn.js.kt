@@ -27,6 +27,8 @@ private external object FirebaseAuthModule {
     fun signOut(auth: dynamic): dynamic
 }
 
+private external val window: dynamic
+
 private val firebaseApp by lazy {
     val options = js("({})")
     options.apiKey = FirebaseConfig.API_KEY
@@ -79,7 +81,7 @@ actual suspend fun signOutFromGoogle(context: Any?) = suspendCoroutine<Unit> { c
 
 
 private val firebaseAppCheck by lazy {
-    val siteKey = FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY
+    val siteKey = browserAppCheckSiteKey().ifBlank { FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY }
     require(siteKey.isNotBlank()) {
         "Set FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY to the public reCAPTCHA v3 site key registered in Firebase App Check."
     }
@@ -108,4 +110,44 @@ actual suspend fun getFirebaseAppCheckToken(): String = suspendCoroutine { conti
                 IllegalStateException(error?.message?.toString() ?: "Could not obtain Firebase App Check token.")
             ))
         })
+}
+
+
+actual fun defaultBackendBaseUrl(): String {
+    val config: dynamic = js("window.KRIPTA_CONFIG || ({})")
+    val configured = config.apiBaseUrl as? String
+    return configured?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        ?: (window.location.origin as? String)?.trimEnd('/')
+        ?: error("The browser could not determine the Kripta API origin.")
+}
+
+actual fun browserAppCheckSiteKey(): String {
+    val config: dynamic = js("window.KRIPTA_CONFIG || ({})")
+    return (config.appCheckRecaptchaSiteKey as? String)?.trim().orEmpty()
+}
+
+actual suspend fun getCurrentFirebaseIdToken(): String = suspendCoroutine { continuation ->
+    val user = FirebaseAuthModule.getAuth(firebaseApp).currentUser
+    if (user == null) {
+        continuation.resumeWith(Result.failure(
+            IllegalStateException("No signed-in Google/Firebase user. Sign in again.")
+        ))
+    } else {
+        user.getIdToken(false)
+            .then({ token: dynamic ->
+                val value = token as? String
+                if (value.isNullOrBlank()) {
+                    continuation.resumeWith(Result.failure(
+                        IllegalStateException("Firebase did not return a refreshed ID token.")
+                    ))
+                } else {
+                    continuation.resume(value)
+                }
+            })
+            .catch({ error: dynamic ->
+                continuation.resumeWith(Result.failure(
+                    IllegalStateException(error?.message?.toString() ?: "Could not refresh Firebase ID token.")
+                ))
+            })
+    }
 }
