@@ -10,6 +10,14 @@ private external object FirebaseAppModule {
     fun initializeApp(options: dynamic): dynamic
 }
 
+@JsModule("firebase/app-check")
+@JsNonModule
+private external object FirebaseAppCheckModule {
+    val ReCaptchaV3Provider: dynamic
+    fun initializeAppCheck(app: dynamic, options: dynamic): dynamic
+    fun getToken(appCheck: dynamic, forceRefresh: Boolean = definedExternally): dynamic
+}
+
 @JsModule("firebase/auth")
 @JsNonModule
 private external object FirebaseAuthModule {
@@ -65,6 +73,39 @@ actual suspend fun signOutFromGoogle(context: Any?) = suspendCoroutine<Unit> { c
         .catch({ error: dynamic ->
             continuation.resumeWith(Result.failure(
                 IllegalStateException(error?.message?.toString() ?: "Could not sign out from Firebase.")
+            ))
+        })
+}
+
+
+private val firebaseAppCheck by lazy {
+    val siteKey = FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY
+    require(siteKey.isNotBlank()) {
+        "Set FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY to the public reCAPTCHA v3 site key registered in Firebase App Check."
+    }
+    val providerConstructor = FirebaseAppCheckModule.ReCaptchaV3Provider
+    val provider: dynamic = js("new providerConstructor(siteKey)")
+    val options = js("({})")
+    options.provider = provider
+    options.isTokenAutoRefreshEnabled = true
+    FirebaseAppCheckModule.initializeAppCheck(firebaseApp, options)
+}
+
+actual suspend fun getFirebaseAppCheckToken(): String = suspendCoroutine { continuation ->
+    FirebaseAppCheckModule.getToken(firebaseAppCheck, false)
+        .then({ result: dynamic ->
+            val token = result.token as? String
+            if (token.isNullOrBlank()) {
+                continuation.resumeWith(Result.failure(
+                    IllegalStateException("Firebase App Check did not return a token.")
+                ))
+            } else {
+                continuation.resume(token)
+            }
+        })
+        .catch({ error: dynamic ->
+            continuation.resumeWith(Result.failure(
+                IllegalStateException(error?.message?.toString() ?: "Could not obtain Firebase App Check token.")
             ))
         })
 }
