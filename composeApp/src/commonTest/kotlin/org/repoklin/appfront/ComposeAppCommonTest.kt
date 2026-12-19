@@ -136,4 +136,26 @@ class ComposeAppCommonTest {
         }
         pairingSecret.fill(0)
     }
+
+    @Test
+    fun vaultKeyFingerprintIsStableAndBoundToUidAndKey() = runTest {
+        val key = ByteArray(32) { (it * 7 + 3).toByte() }
+        val sameKey = key.copyOf()
+        val differentKey = ByteArray(32) { (it * 11 + 9).toByte() }
+
+        val first = VaultCrypto.keyFingerprint("firebase-user-123", key)
+        val second = VaultCrypto.keyFingerprint("firebase-user-123", sameKey)
+        val anotherUser = VaultCrypto.keyFingerprint("firebase-user-456", key)
+        val anotherKey = VaultCrypto.keyFingerprint("firebase-user-123", differentKey)
+
+        assertEquals(first, second)
+        assertEquals(64, first.length)
+        assertTrue(first.all { it in "0123456789abcdef" })
+        assertTrue(first != anotherUser)
+        assertTrue(first != anotherKey)
+
+        key.fill(0)
+        sameKey.fill(0)
+        differentKey.fill(0)
+    }
 }
