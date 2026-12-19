@@ -32,6 +32,17 @@ object VaultApiClient {
         }
     }
 
+    suspend fun remoteVaultIsEmpty(baseUrl: String, token: String): Result<Boolean> = runCatching {
+        require(token.isNotBlank()) { "Firebase ID token is required" }
+        val response = executeHttpRequest(
+            url = "${baseUrl.trimEnd('/')}/api/vault",
+            method = "GET",
+            bearerToken = token
+        )
+        check(response.statusCode in 200..299) { "Could not inspect remote vault (${response.statusCode})" }
+        SimpleJson.parseArray(response.body).isEmpty()
+    }
+
     /**
      * Legacy overload intentionally fails closed.
      *
