@@ -31,10 +31,10 @@ its SHA-1/SHA-256 signing fingerprints. Google must be enabled as a provider
 in Firebase Authentication.
 
 For iOS, add the Firebase-generated `GoogleService-Info.plist` to the
-`iosApp` target. Configure `GOOGLE_IOS_CLIENT_ID` and
-`GOOGLE_IOS_REVERSED_CLIENT_ID` in the Xcode build settings using values from
-the Google OAuth client registered for the iOS bundle identifier. Do not commit
-service-account keys or other private credentials.
+`iosApp` target. Configure `GOOGLE_IOS_CLIENT_ID`,
+`GOOGLE_IOS_REVERSED_CLIENT_ID` and `KRIPTA_API_BASE_URL` in the Xcode build
+settings using values from Firebase Console and the deployed API. Do not
+commit service-account keys or other private credentials.
 
 ## Firebase App Check
 
@@ -53,8 +53,10 @@ Register each app/platform in Firebase Console under **Security → App Check**:
   the App Attest production entitlement; the Apple Developer App ID and
   provisioning profile must also enable App Attest.
 - JavaScript and Wasm browsers use reCAPTCHA v3. Set the public site key in
-  `FirebaseConfig.APP_CHECK_RECAPTCHA_SITE_KEY`. Serve WebCrypto apps from
-  HTTPS or localhost; insecure origins cannot use WebCrypto.
+  the root Compose environment as `APP_CHECK_RECAPTCHA_SITE_KEY`; the Nginx
+  entrypoint places it in the public runtime config consumed by both targets.
+  Serve WebCrypto apps from HTTPS or localhost; insecure origins cannot use
+  WebCrypto.
 - Desktop currently supports only a registered Firebase App Check debug token
   supplied as `FIREBASE_DESKTOP_APPCHECK_DEBUG_TOKEN`. A production desktop
   attestation provider is not yet implemented, so Desktop is not production
@@ -119,8 +121,11 @@ suite as a safety net. For iOS, use the `iosApp/iosApp.xcodeproj` Xcode scheme
 and configure the Firebase plist and OAuth build settings above.
 
 The root Docker Compose configuration builds the browser bundle and serves it
-on host port 80. For the complete local stack, environment setup, and
-submodule workflow, see the root README (`../README.md`).
+on host port 80. Nginx proxies same-origin `/api/*` requests to `srvback:8080`;
+set `FRONTEND_API_URL` only when the browser must call a separate external API
+origin. `APP_CHECK_RECAPTCHA_SITE_KEY` is a public site key, not a secret.
+For the complete local stack, environment setup, and submodule workflow, see
+the root README (`../README.md`).
 
 ## Source sets
 
