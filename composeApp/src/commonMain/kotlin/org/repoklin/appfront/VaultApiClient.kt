@@ -2,6 +2,8 @@ package org.repoklin.appfront
 
 data class DevicePairingCode(val code: String, val expiresAt: String)
 
+class VaultKeyMismatchException(message: String) : IllegalStateException(message)
+
 data class AuthSession(
     val email: String,
     val userId: String,
@@ -181,12 +183,13 @@ object VaultApiClient {
             ),
             bearerToken = token
         )
-        check(response.statusCode in 200..299) {
-            if (response.statusCode == 409) {
+        if (response.statusCode == 409) {
+            throw VaultKeyMismatchException(
                 "The vault is registered to another encryption key. Recover it from a trusted device."
-            } else {
-                "Could not register the vault key (${response.statusCode})"
-            }
+            )
+        }
+        check(response.statusCode in 200..299) {
+            "Could not register the vault key (${response.statusCode})"
         }
         val data = SimpleJson.parseObject(response.body)
         val registered = data["keyFingerprint"]?.toString()
