@@ -110,6 +110,13 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     vaultKeyStorage.provisionForEmptyVault(activeSession.userId, remoteIsEmpty)
                 }
 
+                VaultApiClient.registerVaultKey(
+                    baseUrl = srvbackUrl,
+                    token = activeSession.token,
+                    firebaseUid = activeSession.userId,
+                    vaultKey = activeKey
+                ).getOrThrow()
+
                 val loadedItems = VaultApiClient.fetchSrvbackVault(
                     baseUrl = srvbackUrl,
                     token = activeSession.token,
