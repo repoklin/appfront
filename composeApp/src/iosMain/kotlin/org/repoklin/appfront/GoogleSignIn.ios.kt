@@ -51,3 +51,34 @@ actual suspend fun signOutFromGoogle(context: Any?) {
         `object` = null
     )
 }
+
+
+actual suspend fun getFirebaseAppCheckToken(): String =
+    suspendCancellableCoroutine { continuation ->
+        val center = NSNotificationCenter.defaultCenter
+        var observer: Any? = null
+        observer = center.addObserverForName(
+            name = "KriptaAppCheckTokenCompleted",
+            `object` = null,
+            queue = NSOperationQueue.mainQueue()
+        ) { notification ->
+            observer?.let(center::removeObserver)
+            if (!continuation.isActive) return@addObserverForName
+            val userInfo = notification?.userInfo
+            val error = userInfo?.get("error") as? String
+            if (!error.isNullOrBlank()) {
+                continuation.resumeWithException(IllegalStateException(error))
+                return@addObserverForName
+            }
+            val token = userInfo?.get("token") as? String
+            if (token.isNullOrBlank()) {
+                continuation.resumeWithException(
+                    IllegalStateException("Firebase App Check did not return a token.")
+                )
+            } else {
+                continuation.resume(token)
+            }
+        }
+        continuation.invokeOnCancellation { observer?.let(center::removeObserver) }
+        center.postNotificationName("KriptaAppCheckTokenRequested", `object` = null)
+    }
