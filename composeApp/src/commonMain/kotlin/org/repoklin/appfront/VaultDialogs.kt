@@ -96,6 +96,7 @@ internal fun CsvImportExportDialog(
     var csvInput by remember { mutableStateOf("") }
     var exportKind by remember { mutableStateOf(VaultKind.CREDENTIAL) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var showPlaintextExportWarning by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -132,7 +133,7 @@ internal fun CsvImportExportDialog(
 
                 HorizontalDivider(color = BorderLight)
 
-                Text("Exportar categoria para área de transferência:", fontSize = 12.sp, color = MutedText)
+                Text("Exportar categoria em CSV (texto puro, sem criptografia):", fontSize = 12.sp, color = MutedText)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     VaultKind.entries.forEach { k ->
                         FilterChip(
@@ -143,11 +144,7 @@ internal fun CsvImportExportDialog(
                     }
                 }
                 OutlinedButton(
-                    onClick = {
-                        val csv = CsvCodec.exportCsv(items, exportKind)
-                        clipboard.setText(AnnotatedString(csv))
-                        feedback = "CSV de ${exportKind.label} copiado!"
-                    },
+                    onClick = { showPlaintextExportWarning = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Copiar CSV")
@@ -162,6 +159,35 @@ internal fun CsvImportExportDialog(
             TextButton(onClick = onDismiss) { Text("Fechar") }
         }
     )
+
+    if (showPlaintextExportWarning) {
+        AlertDialog(
+            onDismissRequest = { showPlaintextExportWarning = false },
+            title = { Text("Atenção: exportação sem criptografia") },
+            text = {
+                Text(
+                    "O CSV contém os dados em texto puro. Senhas, frases-semente, dados de pagamento e notas poderão ser lidos por qualquer pessoa que tenha acesso ao conteúdo copiado ou ao arquivo salvo. Para backup, prefira o formato criptografado .kripta. Continue somente se tiver um destino seguro."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val csv = CsvCodec.exportCsv(items, exportKind)
+                        clipboard.setText(AnnotatedString(csv))
+                        feedback = "CSV sem criptografia copiado. Mantenha o conteúdo privado."
+                        showPlaintextExportWarning = false
+                    }
+                ) {
+                    Text("Copiar CSV sem criptografia")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPlaintextExportWarning = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 }
 
 @Composable
