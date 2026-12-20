@@ -1121,7 +1121,6 @@ private fun CsvImportExportDialog(
     var csvInput by remember { mutableStateOf("") }
     var exportKind by remember { mutableStateOf(VaultKind.CREDENTIAL) }
     var feedback by remember { mutableStateOf<String?>(null) }
-    var showPlaintextExportWarning by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1169,7 +1168,11 @@ private fun CsvImportExportDialog(
                     }
                 }
                 OutlinedButton(
-                    onClick = { showPlaintextExportWarning = true },
+                    onClick = {
+                        val csv = CsvCodec.exportCsv(items, exportKind)
+                        clipboard.setText(AnnotatedString(csv))
+                        feedback = "CSV de ${exportKind.label} copiado!"
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Copiar CSV")
@@ -1184,35 +1187,6 @@ private fun CsvImportExportDialog(
             TextButton(onClick = onDismiss) { Text("Fechar") }
         }
     )
-
-    if (showPlaintextExportWarning) {
-        AlertDialog(
-            onDismissRequest = { showPlaintextExportWarning = false },
-            title = { Text("Plaintext CSV export") },
-            text = {
-                Text(
-                    "CSV files are NOT encrypted. Anyone who can access the copied text or saved CSV can read the exported passwords, recovery phrases, payment details and notes. Prefer the encrypted .kripta backup. Continue only when you understand this risk and have a safe destination."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val csv = CsvCodec.exportCsv(items, exportKind)
-                        clipboard.setText(AnnotatedString(csv))
-                        feedback = "Plaintext CSV of ${exportKind.label} copied. Keep it private and delete temporary copies."
-                        showPlaintextExportWarning = false
-                    }
-                ) {
-                    Text("Copy plaintext CSV")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPlaintextExportWarning = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 }
 
 @Composable
