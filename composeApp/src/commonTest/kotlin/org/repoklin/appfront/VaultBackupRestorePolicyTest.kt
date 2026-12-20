@@ -70,6 +70,6 @@ class VaultBackupRestorePolicyTest {
             existingIds = emptySet()
         )
 
-        assertEquals(listOf(first, duplicate), candidates)
+        assertEquals(listOf(first), candidates)
     }
 }
