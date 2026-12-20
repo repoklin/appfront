@@ -152,10 +152,24 @@ class VaultCommandStateHolderTest {
         val repository = FakeVaultRepository()
         val holder = VaultCommandStateHolder(repository)
 
-        val result = holder.importItems(session, key, listOf(item("Legacy UUID")))
+        val result = holder.importItems(session, key, listOf(item("Legacy UUID")), requireStableIds = true)
 
         assertTrue(result.isFailure)
         assertEquals(0, repository.saveCalls)
+    }
+
+    @Test
+    fun importAllowsTemporaryIdsAndUsesTheServerGeneratedIdForCsvRecords() = runTest {
+        val csvItem = item("CSV import")
+        val repository = FakeVaultRepository()
+        val holder = VaultCommandStateHolder(repository)
+
+        val result = holder.importItems(session, key, listOf(csvItem)).getOrThrow()
+
+        assertTrue(result.isComplete)
+        assertEquals(1, result.savedCount)
+        assertEquals("persisted-${csvItem.id}", result.savedItems.single().id)
+        assertEquals(1, repository.saveCalls)
     }
 
     @Test
@@ -166,7 +180,7 @@ class VaultCommandStateHolderTest {
         }
         val holder = VaultCommandStateHolder(repository)
 
-        val result = holder.importItems(session, key, listOf(item("Backup entry").copy(id = stableId)))
+        val result = holder.importItems(session, key, listOf(item("Backup entry").copy(id = stableId)), requireStableIds = true)
             .getOrThrow()
 
         assertEquals(0, result.savedCount)
