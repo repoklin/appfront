@@ -45,6 +45,7 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.ksafe)
+            implementation("io.github.vinceglb:filekit-dialogs-compose:0.13.0")
             implementation("dev.whyoleg.cryptography:cryptography-random:0.6.0")
             implementation("dev.whyoleg.cryptography:cryptography-core:0.6.0")
             implementation("dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0")

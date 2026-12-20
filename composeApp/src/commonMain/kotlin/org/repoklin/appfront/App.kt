@@ -82,6 +82,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         var showCreateDialog by remember { mutableStateOf(false) }
         var showGeneratorDialog by remember { mutableStateOf(false) }
         var showCsvDialog by remember { mutableStateOf(false) }
+        var showBackupDialog by remember { mutableStateOf(false) }
         var requiresPairing by remember { mutableStateOf(false) }
         var pairingInput by remember { mutableStateOf("") }
         var isPairing by remember { mutableStateOf(false) }
@@ -259,6 +260,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                 onOpenCreate = { showCreateDialog = true },
                 onOpenGenerator = { showGeneratorDialog = true },
                 onOpenCsv = { showCsvDialog = true },
+                onOpenBackup = { showBackupDialog = true },
                 onAddTrustedDevice = {
                     val activeSession = session
                     val activeKey = vaultKey
@@ -319,6 +321,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     showCreateDialog = false
                     showGeneratorDialog = false
                     showCsvDialog = false
+                    showBackupDialog = false
                     pairingCodeToShow = null
                     pairingInput = ""
                     requiresPairing = false
@@ -404,6 +407,71 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
 
         if (showGeneratorDialog) {
             PasswordGeneratorDialog(onDismiss = { showGeneratorDialog = false })
+        }
+
+        if (showBackupDialog) {
+            val activeSession = session
+            val activeKey = vaultKey
+            if (activeSession == null || activeKey == null) {
+                showBackupDialog = false
+                operationError = "The vault is locked. Reopen it before creating or restoring a backup."
+            } else {
+                VaultBackupDialog(
+                    firebaseUid = activeSession.userId,
+                    vaultKey = activeKey,
+                    onLoadAllItems = {
+                        check(session?.userId == activeSession.userId && vaultKey === activeKey) {
+                            "The vault was locked or the account changed while preparing the backup."
+                        }
+                        val allItems = vaultRepository.fetchAllVaultPages(
+                            token = activeSession.token,
+                            firebaseUid = activeSession.userId,
+                            vaultKey = activeKey,
+                            pageSize = 100
+                        )
+                        check(session?.userId == activeSession.userId && vaultKey === activeKey) {
+                            "The vault was locked or the account changed before backup completion."
+                        }
+                        allItems
+                    },
+                    onDismiss = { showBackupDialog = false },
+                    onImport = { restored, isLegacyMigration ->
+                        if (session?.userId != activeSession.userId || vaultKey !== activeKey) {
+                            showBackupDialog = false
+                            operationError = "The vault was locked or the account changed. No import was performed."
+                        } else {
+                            showBackupDialog = false
+                            scope.launch {
+                                val result = vaultCommands.importItems(activeSession, activeKey, restored, requireStableIds = true)
+                                    .getOrElse { failure ->
+                                        operationError = if (isLegacyMigration) {
+                                            "No legacy records were migrated. The source file remains unchanged; retry after reviewing the error. ${failure.message.orEmpty()}"
+                                        } else {
+                                            "No backup records were imported. Retry from the encrypted backup file. ${failure.message.orEmpty()}"
+                                        }
+                                        return@launch
+                                    }
+                                if (result.savedItems.isNotEmpty()) {
+                                    vaultItems = mergeVaultPage(vaultItems, result.savedItems)
+                                }
+                                if (result.isComplete) {
+                                    operationError = if (isLegacyMigration) {
+                                        "Migrated ${result.savedCount} legacy records. Each record was encrypted on this device before it was sent to the new vault."
+                                    } else {
+                                        "Restored ${result.savedCount} new records from the encrypted backup."
+                                    }
+                                } else {
+                                    operationError = if (isLegacyMigration) {
+                                        "Partial legacy migration: ${result.savedCount} of ${result.requestedCount} records were encrypted and saved. Reopen the same export to retry; IDs already migrated will be skipped. ${result.failure?.message.orEmpty()}"
+                                    } else {
+                                        "Partial backup restore: ${result.savedCount} of ${result.requestedCount} records were saved. Reopen the backup to retry; existing IDs will be skipped. ${result.failure?.message.orEmpty()}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+            }
         }
 
         if (showCsvDialog) {

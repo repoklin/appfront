@@ -118,6 +118,28 @@ The client opens the vault with the first bounded page from srvback:
 
 The legacy unbounded `GET /api/vault` endpoint remains available for older clients, but the current Compose app uses the paginated route. A failed page request leaves the cursor unchanged so the user can retry.
 
+## Encrypted backup and restore
+
+The vault provides a **Backup criptografado** action for a local `.kripta` file. Android,
+iOS and desktop use the native document saver; JavaScript and Wasm download the encrypted
+file through the browser. The backup loads all cursor pages from srvback before encrypting,
+so it is not limited to the records currently visible in the list.
+
+Restore accepts only the versioned AES-256-GCM envelope for the same Firebase UID and vault
+key. It verifies the file before showing a preview, skips stable IDs that already exist and
+never overwrites current records. Importing the same backup a second time does not create
+duplicates. Keep at least one trusted device: a backup cannot be decrypted without the
+original random vault key. The backend never receives the backup file or plaintext vault
+contents.
+
+CSV export is still plaintext and requires a separate explicit confirmation.
+
+## Legacy plaintext migration
+
+The current client has a strict on-device importer for the previous srvback JSON response shape (`encryptedPayload` JSON string plus the legacy marker `iv = v1-kmp`). That old payload was plaintext, not ciphertext. The importer rejects unknown formats and requires the user to confirm that the UID-less export belongs to the currently signed-in Firebase account. It normalizes the old UUID to a stable 32-hex ID, skips entries already migrated, and sends each new record only through the AES-256-GCM write path.
+
+The old PostgreSQL-backed server was replaced by Firestore; the current API does not read the old SQL table. A JSON export must first be obtained from a still-running legacy server or from a restored copy of the old PostgreSQL database. See [Legacy plaintext migration](docs/LEGACY_PLAINTEXT_MIGRATION.md) for the exact schema, export commands and migration procedure. The JSON export contains plaintext secrets; keep it private and remove temporary copies after verification.
+
 ## Build and run
 
 From this directory:

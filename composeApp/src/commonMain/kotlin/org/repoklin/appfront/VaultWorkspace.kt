@@ -44,6 +44,7 @@ internal fun VaultWorkspace(
     onOpenCreate: () -> Unit,
     onOpenGenerator: () -> Unit,
     onOpenCsv: () -> Unit,
+    onOpenBackup: () -> Unit,
     onAddTrustedDevice: () -> Unit,
     onDeleteItem: (VaultItem) -> Unit,
     onToggleFavorite: (VaultItem) -> Unit,
@@ -119,6 +120,9 @@ internal fun VaultWorkspace(
                         }
                         TextButton(onClick = onOpenCsv, modifier = Modifier.fillMaxWidth()) {
                             Text("Importar / Exportar CSV", modifier = Modifier.fillMaxWidth())
+                        }
+                        TextButton(onClick = onOpenBackup, modifier = Modifier.fillMaxWidth()) {
+                            Text("Backup criptografado", modifier = Modifier.fillMaxWidth())
                         }
                         TextButton(onClick = onAddTrustedDevice, modifier = Modifier.fillMaxWidth()) {
                             Text("Adicionar dispositivo confiável", modifier = Modifier.fillMaxWidth())
@@ -215,6 +219,7 @@ internal fun VaultWorkspace(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = onOpenGenerator) { Text("Gerador") }
                                     OutlinedButton(onClick = onOpenCsv) { Text("Importar CSV") }
+                                    OutlinedButton(onClick = onOpenBackup) { Text("Backup") }
                                 }
                             }
                         }
@@ -238,6 +243,7 @@ internal fun VaultWorkspace(
                                 Text("Kripta", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Obsidian)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(onClick = onOpenCsv) { Text("CSV", fontSize = 12.sp) }
+                                    TextButton(onClick = onOpenBackup) { Text("Backup", fontSize = 12.sp) }
                                     TextButton(onClick = onAddTrustedDevice) { Text("Vincular", fontSize = 12.sp) }
                                     TextButton(onClick = onOpenGenerator) { Text("Gerar", fontSize = 12.sp) }
                                     Button(
