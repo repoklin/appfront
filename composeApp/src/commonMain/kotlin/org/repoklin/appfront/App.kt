@@ -214,15 +214,19 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         scope.launch {
                             vaultCommands.loadNextPage(activeSession, activeKey, cursor)
                                 .onSuccess { page ->
-                                    val existingIds = vaultItems.mapTo(mutableSetOf()) { it.id }
-                                    val newItems = page.entries.filterNot { it.id in existingIds }
-                                    vaultItems = vaultItems + newItems
-                                    nextVaultCursor = page.nextCursor
-                                    isLoadingMore = false
+                                    if (session?.userId == activeSession.userId && vaultKey === activeKey) {
+                                        val existingIds = vaultItems.mapTo(mutableSetOf()) { it.id }
+                                        val newItems = page.entries.filterNot { it.id in existingIds }
+                                        vaultItems = vaultItems + newItems
+                                        nextVaultCursor = page.nextCursor
+                                        isLoadingMore = false
+                                    }
                                 }
                                 .onFailure { error ->
-                                    isLoadingMore = false
-                                    operationError = error.message ?: "Could not load the next vault page."
+                                    if (session?.userId == activeSession.userId && vaultKey === activeKey) {
+                                        isLoadingMore = false
+                                        operationError = error.message ?: "Could not load the next vault page."
+                                    }
                                 }
                         }
                     }
