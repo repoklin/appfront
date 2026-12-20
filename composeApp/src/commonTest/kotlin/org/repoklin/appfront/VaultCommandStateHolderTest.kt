@@ -18,6 +18,46 @@ class VaultCommandStateHolderTest {
     private val key = ByteArray(32) { 6 }
 
     @Test
+    fun mergeVaultPageKeepsExistingEntriesAndDeduplicatesNewEntries() {
+        val original = item("Existing").copy(id = "same-id")
+        val incomingDuplicate = item("Updated existing").copy(id = "same-id")
+        val firstNew = item("First new").copy(id = "new-id")
+        val duplicateNew = item("Repeated new").copy(id = "new-id")
+        val otherNew = item("Other new").copy(id = "other-id")
+
+        val merged = mergeVaultPage(
+            current = listOf(original),
+            incoming = listOf(incomingDuplicate, firstNew, duplicateNew, otherNew)
+        )
+
+        assertEquals(listOf("same-id", "new-id", "other-id"), merged.map { it.id })
+        assertEquals("Existing", merged.first().title)
+        assertEquals("First new", merged[1].title)
+    }
+
+    @Test
+    fun failedPageRequestCanBeRetriedWithTheSameCursor() = runTest {
+        val repository = FakeVaultRepository()
+        val holder = VaultCommandStateHolder(repository)
+        val cursor = "b".repeat(32)
+        repository.pageResult = Result.failure(IllegalStateException("temporary network failure"))
+
+        val firstAttempt = holder.loadNextPage(session, key, cursor)
+
+        assertTrue(firstAttempt.isFailure)
+        assertEquals(cursor, repository.pageCursor)
+        assertEquals(1, repository.pageCalls)
+
+        repository.pageResult = Result.success(VaultPage(listOf(item("Retried page")), null))
+        val retry = holder.loadNextPage(session, key, cursor)
+
+        assertTrue(retry.isSuccess)
+        assertEquals(cursor, repository.pageCursor)
+        assertEquals(2, repository.pageCalls)
+        assertEquals(listOf("Retried page"), retry.getOrThrow().entries.map { it.title })
+    }
+
+    @Test
     fun loadsNextVaultPageUsingTheAuthenticatedSessionAndOpaqueCursor() = runTest {
         val repository = FakeVaultRepository().apply {
             pageResult = Result.success(VaultPage(listOf(item("Second page")), null))
