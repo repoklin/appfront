@@ -209,23 +209,22 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     val activeSession = session
                     val activeKey = vaultKey
                     val cursor = nextVaultCursor
-                    if (activeSession == null || activeKey == null || cursor == null || isLoadingMore) {
-                        return@VaultWorkspace
-                    }
-                    isLoadingMore = true
-                    scope.launch {
-                        vaultCommands.loadNextPage(activeSession, activeKey, cursor)
-                            .onSuccess { page ->
-                                val existingIds = vaultItems.mapTo(mutableSetOf()) { it.id }
-                                val newItems = page.entries.filterNot { it.id in existingIds }
-                                vaultItems = vaultItems + newItems
-                                nextVaultCursor = page.nextCursor
-                                isLoadingMore = false
-                            }
-                            .onFailure { error ->
-                                isLoadingMore = false
-                                operationError = error.message ?: "Could not load the next vault page."
-                            }
+                    if (activeSession != null && activeKey != null && cursor != null && !isLoadingMore) {
+                        isLoadingMore = true
+                        scope.launch {
+                            vaultCommands.loadNextPage(activeSession, activeKey, cursor)
+                                .onSuccess { page ->
+                                    val existingIds = vaultItems.mapTo(mutableSetOf()) { it.id }
+                                    val newItems = page.entries.filterNot { it.id in existingIds }
+                                    vaultItems = vaultItems + newItems
+                                    nextVaultCursor = page.nextCursor
+                                    isLoadingMore = false
+                                }
+                                .onFailure { error ->
+                                    isLoadingMore = false
+                                    operationError = error.message ?: "Could not load the next vault page."
+                                }
+                        }
                     }
                 },
                 selectedItemId = selectedItemId,
