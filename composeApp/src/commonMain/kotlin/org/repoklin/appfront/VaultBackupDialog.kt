@@ -30,7 +30,7 @@ private const val MAX_BACKUP_FILE_BYTES = 50_000_000L
 internal fun VaultBackupDialog(
     firebaseUid: String,
     vaultKey: ByteArray,
-    items: List<VaultItem>,
+    onLoadAllItems: suspend () -> List<VaultItem>,
     onDismiss: () -> Unit,
     onImport: (List<VaultItem>) -> Unit
 ) {
@@ -39,6 +39,7 @@ internal fun VaultBackupDialog(
     var status by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<List<VaultItem>?>(null) }
+    var existingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val filePicker = rememberFilePickerLauncher(
         type = FileKitType.File("kripta"),
@@ -61,6 +62,8 @@ internal fun VaultBackupDialog(
                         backup = backupText
                     )
                     require(restored.isNotEmpty()) { "The backup does not contain any vault entries." }
+                    val currentVault = onLoadAllItems()
+                    existingIds = currentVault.mapTo(mutableSetOf()) { it.id }
                     pendingRestore = restored
                     status = null
                 } catch (failure: Throwable) {
@@ -74,7 +77,9 @@ internal fun VaultBackupDialog(
 
     val restoreItems = pendingRestore
     if (restoreItems != null) {
-        val counts = restoreItems.groupingBy { it.kind.shortLabel }.eachCount()
+        val newItems = restoreItems.filterNot { it.id in existingIds }
+        val skippedExisting = restoreItems.size - newItems.size
+        val counts = newItems.groupingBy { it.kind.shortLabel }.eachCount()
             .entries.joinToString { "${it.value} ${it.key}" }
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
@@ -82,24 +87,23 @@ internal fun VaultBackupDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${restoreItems.size} records were authenticated and decrypted successfully.")
-                    Text("Contents: $counts.")
-                    Text(
-                        "Every restored record will be imported as a new entry with a new ID. Existing entries will not be overwritten. Importing the same backup again can create duplicates."
-                    )
+                    Text("${newItems.size} records are new to this vault; $skippedExisting existing records will be skipped by their stable IDs.")
+                    if (newItems.isNotEmpty()) {
+                        Text("New records: $counts.")
+                    }
+                    Text("Existing records are never overwritten. Re-importing the same backup is idempotent: records already restored are skipped.")
                     Text("Only continue if this is the backup you intended to restore.")
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val newRecords = restoreItems.map { item ->
-                            item.copy(id = VaultCrypto.generateEntryId())
-                        }
                         pendingRestore = null
-                        onImport(newRecords)
-                    }
+                        if (newItems.isNotEmpty()) onImport(newItems)
+                    },
+                    enabled = newItems.isNotEmpty()
                 ) {
-                    Text("Import ${restoreItems.size} as new entries")
+                    Text(if (newItems.isEmpty()) "All records already exist" else "Import ${newItems.size} new records")
                 }
             },
             dismissButton = {
@@ -117,7 +121,7 @@ internal fun VaultBackupDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Create a .kripta file containing an AES-256-GCM encrypted copy of all ${items.size} records currently loaded in this device's vault."
+                    "Create a .kripta file containing an AES-256-GCM encrypted snapshot of every record in this Firebase account's vault. All server pages are loaded before encryption."
                 )
                 Text(
                     "The backup is bound to this Firebase account and the current vault key. Keep a trusted device available: the file cannot be restored without the same vault key."
@@ -130,10 +134,11 @@ internal fun VaultBackupDialog(
                             status = "Encrypting backup…"
                             scope.launch {
                                 try {
+                                    val allItems = onLoadAllItems()
                                     val document = VaultBackupCodec.export(
                                         firebaseUid = firebaseUid,
                                         vaultKey = vaultKey,
-                                        items = items
+                                        items = allItems
                                     )
                                     val saved = saveEncryptedVaultBackupFile(
                                         suggestedFileName = "kripta-vault-backup.kripta",
