@@ -30,7 +30,7 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 
 @Composable
 internal fun LoginScreen(
-    srvbackUrl: String,
+    repository: VaultRepository,
     authContext: Any?,
     onAuthenticated: (AuthSession) -> Unit
 ) {
@@ -75,7 +75,7 @@ internal fun LoginScreen(
                         scope.launch {
                             signInWithGoogle(authContext)
                                 .onSuccess { identity ->
-                                    VaultApiClient.loginFirebaseToken(srvbackUrl, identity.idToken)
+                                    repository.loginFirebaseToken(identity.idToken)
                                         .onSuccess { onAuthenticated(it) }
                                         .onFailure { errorMsg = it.message ?: "Não foi possível autenticar." }
                                 }
