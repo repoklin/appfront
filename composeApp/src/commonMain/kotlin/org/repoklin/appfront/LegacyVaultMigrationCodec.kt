@@ -17,6 +17,11 @@ object LegacyVaultMigrationCodec {
     private const val MAX_RECORDS = 20_000
     private const val MAX_ID_PATTERN = "[a-f0-9]{32}"
     private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+    private val LEGACY_DETAIL_FIELDS = setOf(
+        "subtitle", "username", "secret", "seedPhrase", "network", "otpSecret",
+        "holder", "bankOrIssuer", "accountOrCardNumber", "securityCode",
+        "expiry", "docNumber", "url", "note"
+    )
 
     fun parse(legacyJson: String): List<VaultItem> {
         require(legacyJson.isNotBlank()) { "The legacy export file is empty." }
@@ -54,7 +59,14 @@ object LegacyVaultMigrationCodec {
 
             // The old implementation stored a JSON string here; it did not encrypt it.
             val payloadText = requiredString("encryptedPayload")
-            val details = SimpleJson.parseObject(payloadText)
+            val normalizedPayload = payloadText.trim()
+            require(normalizedPayload.startsWith("{") && normalizedPayload.endsWith("}")) {
+                "Legacy record ${index + 1} has a malformed plaintext JSON payload."
+            }
+            val details = SimpleJson.parseObject(normalizedPayload)
+            require(details.isNotEmpty() && details.keys.all { it in LEGACY_DETAIL_FIELDS }) {
+                "Legacy record ${index + 1} does not match the recognized legacy detail schema."
+            }
 
             fun detail(field: String): String = when (val value = details[field]) {
                 null -> ""
