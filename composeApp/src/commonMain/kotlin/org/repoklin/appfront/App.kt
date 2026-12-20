@@ -75,6 +75,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         var activeTab by remember { mutableStateOf(FilterTab.ALL) }
         var searchQuery by remember { mutableStateOf("") }
         var vaultItems by remember { mutableStateOf(listOf<VaultItem>()) }
+        var nextVaultCursor by remember { mutableStateOf<String?>(null) }
+        var isLoadingMore by remember { mutableStateOf(false) }
         var selectedItemId by remember { mutableStateOf<String?>(null) }
         var showCreateDialog by remember { mutableStateOf(false) }
         var showGeneratorDialog by remember { mutableStateOf(false) }
@@ -104,6 +106,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         vaultKey?.fill(0)
                         vaultKey = openedVault.key
                         vaultItems = openedVault.items
+                        nextVaultCursor = openedVault.nextCursor
+                        isLoadingMore = false
                         selectedItemId = null
                         pairingInput = ""
                         requiresPairing = false
@@ -127,6 +131,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     vaultKey?.fill(0)
                     vaultKey = null
                     vaultItems = emptyList()
+                    nextVaultCursor = null
+                    isLoadingMore = false
                     session = authSession
                     vaultLoadError = null
                     stage = AuthStage.LOADING_VAULT
@@ -153,6 +159,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                                         vaultKey?.fill(0)
                                         vaultKey = openedVault.key
                                         vaultItems = openedVault.items
+                                        nextVaultCursor = openedVault.nextCursor
+                                        isLoadingMore = false
                                         selectedItemId = null
                                         pairingInput = ""
                                         requiresPairing = false
@@ -179,6 +187,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     vaultKey = null
                     session = null
                     vaultItems = emptyList()
+                    nextVaultCursor = null
+                    isLoadingMore = false
                     selectedItemId = null
                     pairingInput = ""
                     requiresPairing = false
@@ -193,6 +203,31 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                 searchQuery = searchQuery,
                 onSearchChange = { searchQuery = it },
                 items = vaultItems,
+                hasMoreItems = nextVaultCursor != null,
+                isLoadingMore = isLoadingMore,
+                onLoadMore = {
+                    val activeSession = session
+                    val activeKey = vaultKey
+                    val cursor = nextVaultCursor
+                    if (activeSession == null || activeKey == null || cursor == null || isLoadingMore) {
+                        return@VaultWorkspace
+                    }
+                    isLoadingMore = true
+                    scope.launch {
+                        vaultCommands.loadNextPage(activeSession, activeKey, cursor)
+                            .onSuccess { page ->
+                                val existingIds = vaultItems.mapTo(mutableSetOf()) { it.id }
+                                val newItems = page.entries.filterNot { it.id in existingIds }
+                                vaultItems = vaultItems + newItems
+                                nextVaultCursor = page.nextCursor
+                                isLoadingMore = false
+                            }
+                            .onFailure { error ->
+                                isLoadingMore = false
+                                operationError = error.message ?: "Could not load the next vault page."
+                            }
+                    }
+                },
                 selectedItemId = selectedItemId,
                 onSelectItem = { selectedItemId = it },
                 onOpenCreate = { showCreateDialog = true },
@@ -251,6 +286,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     scope.launch { runCatching { signOutFromGoogle(authContext) } }
                     selectedItemId = null
                     vaultItems = emptyList()
+                    nextVaultCursor = null
+                    isLoadingMore = false
                     vaultKey?.fill(0)
                     vaultKey = null
                     session = null
@@ -265,6 +302,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     vaultKey = null
                     session = null
                     vaultItems = emptyList()
+                    nextVaultCursor = null
+                    isLoadingMore = false
                     stage = AuthStage.SIGNED_OUT
                 }
             )
