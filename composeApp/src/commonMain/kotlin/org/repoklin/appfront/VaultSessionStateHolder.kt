@@ -1,5 +1,7 @@
 package org.repoklin.appfront
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * Coordinates the safe transition from a Firebase-authenticated session to an unlocked
  * encrypted vault. No UI framework or HTTP implementation is referenced here.
@@ -42,6 +44,7 @@ class VaultSessionStateHolder(
             Result.success(OpenedVault(key, items))
         } catch (error: Throwable) {
             acquiredKey?.fill(0)
+            if (error is CancellationException) throw error
             Result.failure(error)
         }
     }
@@ -65,6 +68,7 @@ class VaultSessionStateHolder(
             Result.success(OpenedVault(key, items))
         } catch (error: Throwable) {
             recoveredKey?.fill(0)
+            if (error is CancellationException) throw error
             Result.failure(error)
         }
     }
