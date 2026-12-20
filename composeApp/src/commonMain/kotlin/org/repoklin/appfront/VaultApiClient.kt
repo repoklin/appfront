@@ -232,9 +232,11 @@ object VaultApiClient {
         val url = "${baseUrl.trimEnd('/')}/api/vault"
         val response = executeProtectedHttpRequest(url = url, method = "GET", bearerToken = token)
         check(response.statusCode in 200..299) { "Could not load encrypted vault (${response.statusCode})" }
-        SimpleJson.parseArray(response.body).map { row ->
-            decryptVaultEntry(row, firebaseUid, vaultKey)
+        val entries = mutableListOf<VaultItem>()
+        for (row in SimpleJson.parseArray(response.body)) {
+            entries += decryptVaultEntry(row, firebaseUid, vaultKey)
         }
+        entries
     }
 
     /**
@@ -265,9 +267,10 @@ object VaultApiClient {
         val responseObject = SimpleJson.parseObject(response.body)
         val rawEntries = responseObject["entries"] as? List<*>
             ?: error("Vault page response is missing its entries collection")
-        val entries = rawEntries.mapIndexed { index, raw ->
+        val entries = mutableListOf<VaultItem>()
+        rawEntries.forEachIndexed { index, raw ->
             val row = raw as? Map<*, *> ?: error("Vault page entry ${index + 1} is malformed")
-            decryptVaultEntry(row, firebaseUid, vaultKey)
+            entries += decryptVaultEntry(row, firebaseUid, vaultKey)
         }
         val nextCursor = responseObject["nextCursor"]?.toString()?.takeIf { it.isNotBlank() }
         require(nextCursor == null || nextCursor.matches(Regex("[a-f0-9]{32}"))) {
@@ -276,7 +279,7 @@ object VaultApiClient {
         VaultPage(entries = entries, nextCursor = nextCursor)
     }
 
-    private fun decryptVaultEntry(
+    private suspend fun decryptVaultEntry(
         row: Map<*, *>,
         firebaseUid: String,
         vaultKey: ByteArray
