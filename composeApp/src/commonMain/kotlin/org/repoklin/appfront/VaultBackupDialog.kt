@@ -149,9 +149,13 @@ internal fun VaultBackupDialog(
                                         vaultKey = vaultKey,
                                         items = allItems
                                     )
+                                    val documentBytes = document.encodeToByteArray()
+                                    require(documentBytes.size.toLong() <= MAX_BACKUP_FILE_BYTES) {
+                                        "The encrypted backup exceeds the supported 50 MB file size."
+                                    }
                                     val saved = saveEncryptedVaultBackupFile(
                                         suggestedFileName = "kripta-vault-backup.kripta",
-                                        content = document.encodeToByteArray()
+                                        content = documentBytes
                                     )
                                     status = if (saved) {
                                         "Encrypted backup saved."
