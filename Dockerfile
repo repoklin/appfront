@@ -8,6 +8,7 @@ COPY build.gradle.kts settings.gradle.kts ./
 RUN chmod +x gradlew
 
 COPY . .
+RUN ./gradlew kotlinUpgradeYarnLock --no-daemon
 RUN ./gradlew :composeApp:jsBrowserProductionWebpack --no-daemon
 RUN cd build/js && PATH="/home/gradle/.gradle/nodejs/node-v22.0.0-linux-x64/bin:$PATH" ./node_modules/.bin/webpack --config packages/appfront-composeApp/webpack.config.js
 
