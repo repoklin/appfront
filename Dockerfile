@@ -15,6 +15,7 @@ RUN test -s composeApp/build/kotlin-webpack/js/productionExecutable/composeApp.j
 # Etapa de runtime (Nginx para servir os arquivos estáticos)
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+RUN nginx -t
 COPY docker/40-runtime-config.sh /docker-entrypoint.d/40-runtime-config.sh
 RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh
 WORKDIR /usr/share/nginx/html
