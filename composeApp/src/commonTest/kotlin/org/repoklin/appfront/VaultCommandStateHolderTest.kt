@@ -119,12 +119,15 @@ class VaultCommandStateHolderTest {
 
     @Test
     fun importReportsExactPartialResultsAndStopsAtFirstFailure() = runTest {
+        val imported = listOf("First", "Second", "Third", "Fourth").mapIndexed { index, title ->
+            item(title).copy(id = index.toString(16).padStart(32, '0'))
+        }
         val repository = FakeVaultRepository().apply {
             saveHandler = { value ->
                 if (value.title == "Third") {
                     Result.failure(IllegalStateException("Firestore unavailable"))
                 } else {
-                    Result.success(value.copy(id = "persisted-${value.title}"))
+                    Result.success(value)
                 }
             }
         }
@@ -132,7 +135,7 @@ class VaultCommandStateHolderTest {
         val result = holder.importItems(
             session,
             key,
-            listOf(item("First"), item("Second"), item("Third"), item("Fourth"))
+            imported
         ).getOrThrow()
 
         assertEquals(4, result.requestedCount)
@@ -140,8 +143,36 @@ class VaultCommandStateHolderTest {
         assertEquals(2, result.failedCount)
         assertFalse(result.isComplete)
         assertEquals("Firestore unavailable", result.failure?.message)
-        assertEquals(listOf("persisted-First", "persisted-Second"), result.savedItems.map { it.id })
+        assertEquals(imported.take(2).map { it.id }, result.savedItems.map { it.id })
         assertEquals(3, repository.saveCalls)
+    }
+
+    @Test
+    fun importRejectsIdsThatWouldBeReplacedByFreshServerIds() = runTest {
+        val repository = FakeVaultRepository()
+        val holder = VaultCommandStateHolder(repository)
+
+        val result = holder.importItems(session, key, listOf(item("Legacy UUID")))
+
+        assertTrue(result.isFailure)
+        assertEquals(0, repository.saveCalls)
+    }
+
+    @Test
+    fun importStopsWhenRepositoryChangesAStableBackupId() = runTest {
+        val stableId = "a".repeat(32)
+        val repository = FakeVaultRepository().apply {
+            saveHandler = { value -> Result.success(value.copy(id = "b".repeat(32))) }
+        }
+        val holder = VaultCommandStateHolder(repository)
+
+        val result = holder.importItems(session, key, listOf(item("Backup entry").copy(id = stableId)))
+            .getOrThrow()
+
+        assertEquals(0, result.savedCount)
+        assertFalse(result.isComplete)
+        assertTrue(result.failure?.message.orEmpty().contains("changed an imported record ID"))
+        assertEquals(1, repository.saveCalls)
     }
 
     @Test
