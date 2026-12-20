@@ -56,9 +56,6 @@ internal fun VaultBackupDialog(
 
     val filePicker = rememberFilePickerLauncher(
         type = FileKitType.File("kripta"),
-        onError = { failure ->
-            error = failure.message ?: "Could not open the backup file picker."
-        }
     ) { file: PlatformFile? ->
         if (file != null) {
             scope.launch {
@@ -90,9 +87,6 @@ internal fun VaultBackupDialog(
 
     val legacyFilePicker = rememberFilePickerLauncher(
         type = FileKitType.File("json"),
-        onError = { failure ->
-            error = failure.message ?: "Could not open the legacy JSON file picker."
-        }
     ) { file: PlatformFile? ->
         if (file != null) {
             scope.launch {
