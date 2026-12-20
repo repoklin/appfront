@@ -26,6 +26,12 @@ import kotlinx.coroutines.launch
 
 private const val MAX_BACKUP_FILE_BYTES = 50_000_000L
 
+/** Preserves existing records and makes repeated restore of the same backup idempotent. */
+internal fun entriesMissingFromVault(
+    backupEntries: List<VaultItem>,
+    existingIds: Set<String>
+): List<VaultItem> = backupEntries.filterNot { it.id in existingIds }
+
 @Composable
 internal fun VaultBackupDialog(
     firebaseUid: String,
@@ -77,7 +83,7 @@ internal fun VaultBackupDialog(
 
     val restoreItems = pendingRestore
     if (restoreItems != null) {
-        val newItems = restoreItems.filterNot { it.id in existingIds }
+        val newItems = entriesMissingFromVault(restoreItems, existingIds)
         val skippedExisting = restoreItems.size - newItems.size
         val counts = newItems.groupingBy { it.kind.shortLabel }.eachCount()
             .entries.joinToString { "${it.value} ${it.key}" }
