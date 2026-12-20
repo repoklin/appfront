@@ -21,6 +21,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.readString
 import io.github.vinceglb.filekit.size
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val MAX_BACKUP_FILE_BYTES = 50_000_000L
@@ -29,7 +30,7 @@ private const val MAX_BACKUP_FILE_BYTES = 50_000_000L
 internal fun VaultBackupDialog(
     firebaseUid: String,
     vaultKey: ByteArray,
-    itemCount: Int,
+    items: List<VaultItem>,
     onDismiss: () -> Unit,
     onImport: (List<VaultItem>) -> Unit
 ) {
@@ -63,6 +64,7 @@ internal fun VaultBackupDialog(
                     pendingRestore = restored
                     status = null
                 } catch (failure: Throwable) {
+                    if (failure is CancellationException) throw failure
                     error = failure.message ?: "The encrypted backup could not be restored."
                     status = null
                 }
@@ -115,7 +117,7 @@ internal fun VaultBackupDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Create a .kripta file containing an AES-256-GCM encrypted copy of all ${itemCount} records currently loaded in this device's vault."
+                    "Create a .kripta file containing an AES-256-GCM encrypted copy of all ${items.size} records currently loaded in this device's vault."
                 )
                 Text(
                     "The backup is bound to this Firebase account and the current vault key. Keep a trusted device available: the file cannot be restored without the same vault key."
@@ -131,7 +133,7 @@ internal fun VaultBackupDialog(
                                     val document = VaultBackupCodec.export(
                                         firebaseUid = firebaseUid,
                                         vaultKey = vaultKey,
-                                        items = emptyList()
+                                        items = items
                                     )
                                     val saved = saveEncryptedVaultBackupFile(
                                         suggestedFileName = "kripta-vault-backup.kripta",
@@ -143,6 +145,7 @@ internal fun VaultBackupDialog(
                                         "Backup save was cancelled."
                                     }
                                 } catch (failure: Throwable) {
+                                    if (failure is CancellationException) throw failure
                                     error = failure.message ?: "Could not save the encrypted backup."
                                     status = null
                                 } finally {
