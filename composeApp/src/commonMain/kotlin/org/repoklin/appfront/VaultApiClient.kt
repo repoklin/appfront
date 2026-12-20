@@ -367,7 +367,7 @@ object VaultApiClient {
         vaultKey = vaultKey,
         item = item,
         method = "POST",
-        entryId = VaultCrypto.generateEntryId()
+        entryId = VaultCrypto.serverEntryId(item.id)
     )
 
     suspend fun updateSrvbackItem(
