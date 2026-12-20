@@ -106,6 +106,18 @@ has been tested and users have a documented recovery/export strategy.
 WebCrypto operations are asynchronous. Browser startup waits for KSafe's
 encrypted cache hydration before reading the device key.
 
+## Incremental vault loading
+
+The client opens the vault with the first bounded page from srvback:
+
+- `GET /api/vault/page?limit=50` loads at most 50 records.
+- The authenticated Firebase UID is supplied by the verified session; the client never chooses an owner UID.
+- When the user selects **Carregar mais registros**, the client sends the opaque `nextCursor` returned by the previous page.
+- The backend caps page size at 100 and returns only records in the authenticated user's Firestore collection.
+- The client verifies each record's UID-bound key fingerprint and AES-GCM associated data before displaying it, then deduplicates by stable entry ID when merging the next page.
+
+The legacy unbounded `GET /api/vault` endpoint remains available for older clients, but the current Compose app uses the paginated route. A failed page request leaves the cursor unchanged so the user can retry.
+
 ## Build and run
 
 From this directory:
