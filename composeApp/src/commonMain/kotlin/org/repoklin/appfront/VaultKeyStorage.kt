@@ -20,7 +20,7 @@ interface VaultKeyCustody {
     suspend fun prepare()
     suspend fun loadExisting(firebaseUid: String): ByteArray?
     suspend fun provisionForEmptyVault(firebaseUid: String, remoteVaultIsEmpty: Boolean): ByteArray
-    override suspend fun storeRecoveredKey(
+    suspend fun storeRecoveredKey(
         firebaseUid: String,
         recoveredKey: ByteArray,
         replaceExistingAfterVerifiedTransfer: Boolean = false
