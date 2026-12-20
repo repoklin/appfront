@@ -10,14 +10,17 @@ Google is the only account authentication provider. The app signs in with
 Google through Firebase Authentication and sends the Firebase ID token to
 srvback as the Bearer token. The backend does not issue a second application JWT.
 
-Supported sign-in implementations:
+Production-supported sign-in implementations:
 
 - Android: Google Credential Manager + Firebase Authentication.
 - iOS: GoogleSignIn + Firebase Authentication through the SwiftUI host bridge.
 - JavaScript browser: Firebase Google popup.
 - Kotlin/Wasm browser: Firebase Google popup through the Firebase JS SDK.
-- Desktop JVM: installed-app OAuth authorization-code flow with PKCE and a
-  loopback callback on 127.0.0.1.
+
+Desktop JVM is an experimental developer target only. It uses an installed-app
+OAuth authorization-code flow with PKCE and a loopback callback on 127.0.0.1,
+but it is excluded from the production support matrix until a production
+Firebase App Check attestation provider is available.
 
 Android build settings (environment variables or Gradle properties):
 
