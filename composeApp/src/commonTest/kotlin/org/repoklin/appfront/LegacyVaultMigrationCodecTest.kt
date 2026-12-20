@@ -51,8 +51,18 @@ class LegacyVaultMigrationCodecTest {
             iv = "v1-kmp",
             payload = "not a JSON object"
         )
-        assertFailsWith<Exception> {
+        assertFailsWith<IllegalArgumentException> {
             LegacyVaultMigrationCodec.parse(actualEncryptedLookingPayload)
+        }
+    }
+
+    @Test
+    fun rejectsUnknownFieldsAndEmptyDetailObjects() {
+        assertFailsWith<IllegalArgumentException> {
+            LegacyVaultMigrationCodec.parse(legacyExport(payload = """{"futureSecret":"value"}"""))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            LegacyVaultMigrationCodec.parse(legacyExport(payload = "{}"))
         }
     }
 
