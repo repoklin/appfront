@@ -64,12 +64,13 @@ class VaultCommandStateHolder(
     suspend fun importItems(
         session: AuthSession,
         vaultKey: ByteArray,
-        items: List<VaultItem>
+        items: List<VaultItem>,
+        requireStableIds: Boolean = false
     ): Result<VaultImportResult> {
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("There are no valid entries to import."))
         }
-        if (items.any { !it.id.matches(Regex("[a-f0-9]{32}")) }) {
+        if (requireStableIds && items.any { !it.id.matches(Regex("[a-f0-9]{32}")) }) {
             return Result.failure(
                 IllegalArgumentException("Imported records must retain their original 128-bit IDs.")
             )
@@ -81,7 +82,7 @@ class VaultCommandStateHolder(
                 val result = repository.saveItem(session.token, session.userId, vaultKey, item)
                 if (result.isSuccess) {
                     val persisted = result.getOrThrow()
-                    if (persisted.id != item.id) {
+                    if (requireStableIds && persisted.id != item.id) {
                         failure = IllegalStateException(
                             "The server changed an imported record ID; the restore was stopped to prevent duplicate records."
                         )
