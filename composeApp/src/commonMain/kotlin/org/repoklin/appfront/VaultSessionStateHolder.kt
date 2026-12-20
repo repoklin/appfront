@@ -39,9 +39,9 @@ class VaultSessionStateHolder(
                 throw error
             }
 
-            val items = repository.fetchVault(session.token, session.userId, key).getOrThrow()
+            val page = repository.fetchVaultPage(session.token, session.userId, key).getOrThrow()
             acquiredKey = null
-            Result.success(OpenedVault(key, items))
+            Result.success(OpenedVault(key, page.entries, page.nextCursor))
         } catch (error: Throwable) {
             acquiredKey?.fill(0)
             if (error is CancellationException) throw error
@@ -63,9 +63,9 @@ class VaultSessionStateHolder(
                 recoveredKey = key,
                 replaceExistingAfterVerifiedTransfer = true
             )
-            val items = repository.fetchVault(session.token, session.userId, key).getOrThrow()
+            val page = repository.fetchVaultPage(session.token, session.userId, key).getOrThrow()
             recoveredKey = null
-            Result.success(OpenedVault(key, items))
+            Result.success(OpenedVault(key, page.entries, page.nextCursor))
         } catch (error: Throwable) {
             recoveredKey?.fill(0)
             if (error is CancellationException) throw error
@@ -76,7 +76,8 @@ class VaultSessionStateHolder(
 
 data class OpenedVault(
     val key: ByteArray,
-    val items: List<VaultItem>
+    val items: List<VaultItem>,
+    val nextCursor: String? = null
 )
 
 class TrustedDevicePairingRequiredException(
