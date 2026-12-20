@@ -30,7 +30,10 @@ private const val MAX_BACKUP_FILE_BYTES = 50_000_000L
 internal fun entriesMissingFromVault(
     backupEntries: List<VaultItem>,
     existingIds: Set<String>
-): List<VaultItem> = backupEntries.filterNot { it.id in existingIds }
+): List<VaultItem> {
+    val seenIds = existingIds.toMutableSet()
+    return backupEntries.filter { seenIds.add(it.id) }
+}
 
 @Composable
 internal fun VaultBackupDialog(
