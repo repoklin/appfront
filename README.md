@@ -176,3 +176,12 @@ the root README (`../README.md`).
   browser Fetch transports.
 - `composeApp/src/jvmMain`: Desktop OAuth PKCE, OS key custody, and HTTP
   transport; production App Check attestation remains pending.
+
+## Reverse-proxy logging
+
+The Nginx access log uses a minimized format: client IP, timestamp, HTTP
+method, normalized path, status, response size and request duration. It uses
+`$uri` rather than the raw request line, so query parameters such as vault
+key fingerprints are not retained. Referer values, request headers (including
+Authorization and Firebase App Check), and request bodies are not logged.
+The runtime Docker image validates the Nginx configuration with `nginx -t`.
