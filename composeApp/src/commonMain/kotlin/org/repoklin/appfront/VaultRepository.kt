@@ -10,6 +10,13 @@ data class VaultPage(
     val nextCursor: String?
 )
 
+/** Merge another page without replacing a newer local copy of an existing record. */
+fun mergeVaultPage(current: List<VaultItem>, incoming: List<VaultItem>): List<VaultItem> {
+    val knownIds = current.mapTo(mutableSetOf()) { it.id }
+    val newEntries = incoming.filter { knownIds.add(it.id) }
+    return current + newEntries
+}
+
 interface VaultRepository {
     suspend fun loginFirebaseToken(idToken: String): Result<AuthSession>
     suspend fun createDevicePairingCode(
