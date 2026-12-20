@@ -16,17 +16,29 @@ import kotlinx.coroutines.sync.withLock
  * This local data key is NOT a login credential. Google/Firebase remains the only login.
  * A missing key must never be silently replaced when remote records already exist.
  */
-class VaultKeyStorage internal constructor(internal val store: KSafe) {
+interface VaultKeyCustody {
+    suspend fun prepare()
+    suspend fun loadExisting(firebaseUid: String): ByteArray?
+    suspend fun provisionForEmptyVault(firebaseUid: String, remoteVaultIsEmpty: Boolean): ByteArray
+    suspend fun storeRecoveredKey(
+        firebaseUid: String,
+        recoveredKey: ByteArray,
+        replaceExistingAfterVerifiedTransfer: Boolean = false
+    )
+    suspend fun deleteForAccount(firebaseUid: String)
+}
+
+class VaultKeyStorage internal constructor(internal val store: KSafe) : VaultKeyCustody {
     private val mutex = Mutex()
 
-    suspend fun prepare() {
+    override suspend fun prepare() {
         preparePlatformVaultKeyStorage(store)
         check(store.protectionInfo.isEncryptionOperational) {
             "Secure device storage is unavailable. Use a supported OS key store or secure browser context."
         }
     }
 
-    suspend fun loadExisting(firebaseUid: String): ByteArray? = mutex.withLock {
+    override suspend fun loadExisting(firebaseUid: String): ByteArray? = mutex.withLock {
         loadExistingUnlocked(firebaseUid)
     }
 
@@ -57,7 +69,7 @@ class VaultKeyStorage internal constructor(internal val store: KSafe) {
      * Provisions a device key only when the backend confirms that the account has no records.
      * Existing remote data without a local key requires an explicit trusted-device recovery flow.
      */
-    suspend fun provisionForEmptyVault(firebaseUid: String, remoteVaultIsEmpty: Boolean): ByteArray =
+    override suspend fun provisionForEmptyVault(firebaseUid: String, remoteVaultIsEmpty: Boolean): ByteArray =
         mutex.withLock {
             require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
             loadExistingUnlocked(firebaseUid)?.let { return@withLock it }
@@ -94,10 +106,10 @@ class VaultKeyStorage internal constructor(internal val store: KSafe) {
      * Stores a key received through a one-time trusted-device transfer.
      * An existing, different key is never overwritten.
      */
-    suspend fun storeRecoveredKey(
+    override suspend fun storeRecoveredKey(
         firebaseUid: String,
         recoveredKey: ByteArray,
-        replaceExistingAfterVerifiedTransfer: Boolean = false
+        replaceExistingAfterVerifiedTransfer: Boolean
     ) = mutex.withLock {
         require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
         require(recoveredKey.size == 32) { "Recovered vault key must be 256 bits" }
@@ -130,7 +142,7 @@ class VaultKeyStorage internal constructor(internal val store: KSafe) {
         }
     }
 
-    suspend fun deleteForAccount(firebaseUid: String) {
+    override suspend fun deleteForAccount(firebaseUid: String) {
         require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
         store.delete(storageName(firebaseUid))
     }
