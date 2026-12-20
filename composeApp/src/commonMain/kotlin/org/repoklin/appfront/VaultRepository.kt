@@ -5,6 +5,18 @@ package org.repoklin.appfront
  *
  * UI and session orchestration depend on this contract rather than the HTTP singleton.
  */
+data class VaultPage(
+    val entries: List<VaultItem>,
+    val nextCursor: String?
+)
+
+/** Merge another page without replacing a newer local copy of an existing record. */
+fun mergeVaultPage(current: List<VaultItem>, incoming: List<VaultItem>): List<VaultItem> {
+    val knownIds = current.mapTo(mutableSetOf()) { it.id }
+    val newEntries = incoming.filter { knownIds.add(it.id) }
+    return current + newEntries
+}
+
 interface VaultRepository {
     suspend fun loginFirebaseToken(idToken: String): Result<AuthSession>
     suspend fun createDevicePairingCode(
@@ -28,6 +40,18 @@ interface VaultRepository {
         firebaseUid: String,
         vaultKey: ByteArray
     ): Result<List<VaultItem>>
+
+    /**
+     * Fetches one bounded page. The default implementation preserves compatibility
+     * with test fakes and alternative repositories that only support full reads.
+     */
+    suspend fun fetchVaultPage(
+        token: String,
+        firebaseUid: String,
+        vaultKey: ByteArray,
+        limit: Int = 50,
+        cursor: String? = null
+    ): Result<VaultPage> = fetchVault(token, firebaseUid, vaultKey).map { VaultPage(it, null) }
     suspend fun saveItem(
         token: String,
         firebaseUid: String,
@@ -69,6 +93,14 @@ class SrvbackVaultRepository(
 
     override suspend fun fetchVault(token: String, firebaseUid: String, vaultKey: ByteArray) =
         VaultApiClient.fetchSrvbackVault(baseUrl, token, firebaseUid, vaultKey)
+
+    override suspend fun fetchVaultPage(
+        token: String,
+        firebaseUid: String,
+        vaultKey: ByteArray,
+        limit: Int,
+        cursor: String?
+    ) = VaultApiClient.fetchSrvbackVaultPage(baseUrl, token, firebaseUid, vaultKey, limit, cursor)
 
     override suspend fun saveItem(token: String, firebaseUid: String, vaultKey: ByteArray, item: VaultItem) =
         VaultApiClient.saveSrvbackItem(baseUrl, token, firebaseUid, vaultKey, item)

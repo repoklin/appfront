@@ -16,6 +16,21 @@ class VaultCommandStateHolder(
     private val inFlightMutex = Mutex()
     private val inFlight = mutableSetOf<String>()
 
+    suspend fun loadNextPage(
+        session: AuthSession,
+        vaultKey: ByteArray,
+        cursor: String,
+        limit: Int = 50
+    ): Result<VaultPage> = guarded("page:$cursor") {
+        repository.fetchVaultPage(
+            token = session.token,
+            firebaseUid = session.userId,
+            vaultKey = vaultKey,
+            limit = limit,
+            cursor = cursor
+        )
+    }
+
     suspend fun create(
         session: AuthSession,
         vaultKey: ByteArray,

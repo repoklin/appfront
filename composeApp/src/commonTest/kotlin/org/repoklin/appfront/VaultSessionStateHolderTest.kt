@@ -38,6 +38,26 @@ class VaultSessionStateHolderTest {
     }
 
     @Test
+    fun opensOnlyTheFirstPageAndPreservesTheContinuationCursor() = runTest {
+        val repository = FakeVaultRepository().apply {
+            remoteIsEmpty = false
+            items = listOf(testItem())
+            pageNextCursor = "a".repeat(32)
+        }
+        val key = ByteArray(32) { 4 }
+        val custody = FakeKeyCustody().apply { existingKey = key.copyOf() }
+
+        val result = VaultSessionStateHolder(repository, custody).open(session)
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(testItem()), result.getOrThrow().items)
+        assertEquals("a".repeat(32), result.getOrThrow().nextCursor)
+        assertEquals(1, repository.fetchPageCalls)
+        assertEquals(50, repository.lastPageLimit)
+        assertEquals(null, repository.lastPageCursor)
+    }
+
+    @Test
     fun provisionsOnlyWhenRemoteVaultIsEmpty() = runTest {
         val repository = FakeVaultRepository().apply { remoteIsEmpty = true }
         val custody = FakeKeyCustody()
@@ -167,6 +187,10 @@ class VaultSessionStateHolderTest {
         var fetchCalls = 0
         var recoverCalls = 0
         var lastPairingCode: String? = null
+        var fetchPageCalls = 0
+        var lastPageLimit: Int? = null
+        var lastPageCursor: String? = null
+        var pageNextCursor: String? = null
 
         override suspend fun loginFirebaseToken(idToken: String): Result<AuthSession> =
             Result.success(AuthSession("owner@example.test", "firebase-owner-1", idToken, "test"))
@@ -208,6 +232,19 @@ class VaultSessionStateHolderTest {
         ): Result<List<VaultItem>> {
             fetchCalls += 1
             return fetchFailure?.let { Result.failure(it) } ?: Result.success(items)
+        }
+
+        override suspend fun fetchVaultPage(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray,
+            limit: Int,
+            cursor: String?
+        ): Result<VaultPage> {
+            fetchPageCalls += 1
+            lastPageLimit = limit
+            lastPageCursor = cursor
+            return fetchVault(token, firebaseUid, vaultKey).map { VaultPage(it, pageNextCursor) }
         }
 
         override suspend fun saveItem(

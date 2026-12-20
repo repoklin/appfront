@@ -232,41 +232,92 @@ object VaultApiClient {
         val url = "${baseUrl.trimEnd('/')}/api/vault"
         val response = executeProtectedHttpRequest(url = url, method = "GET", bearerToken = token)
         check(response.statusCode in 200..299) { "Could not load encrypted vault (${response.statusCode})" }
+        val entries = mutableListOf<VaultItem>()
+        for (row in SimpleJson.parseArray(response.body)) {
+            entries += decryptVaultEntry(row, firebaseUid, vaultKey)
+        }
+        entries
+    }
 
+    /**
+     * Loads a single bounded page from srvback. Cursors are opaque server-issued document IDs;
+     * only the expected 32-hex format is accepted before placing one in the URL.
+     */
+    suspend fun fetchSrvbackVaultPage(
+        baseUrl: String,
+        token: String,
+        firebaseUid: String,
+        vaultKey: ByteArray,
+        limit: Int = 50,
+        cursor: String? = null
+    ): Result<VaultPage> = runCatching {
+        require(firebaseUid.isNotBlank()) { "Firebase UID is required" }
+        require(token.isNotBlank()) { "Firebase ID token is required" }
+        require(vaultKey.size == 32) { "A 256-bit vault key is required" }
+        require(limit in 1..100) { "Page size must be between 1 and 100" }
+        require(cursor == null || cursor.matches(Regex("[a-f0-9]{32}"))) {
+            "Invalid vault page cursor"
+        }
+
+        val cursorQuery = cursor?.let { "&cursor=$it" }.orEmpty()
+        val url = "${baseUrl.trimEnd('/')}/api/vault/page?limit=$limit$cursorQuery"
+        val response = executeProtectedHttpRequest(url = url, method = "GET", bearerToken = token)
+        check(response.statusCode in 200..299) { "Could not load encrypted vault page (${response.statusCode})" }
+
+        val responseObject = SimpleJson.parseObject(response.body)
+        val rawEntries = responseObject["entries"] as? List<*>
+            ?: error("Vault page response is missing its entries collection")
+        val entries = mutableListOf<VaultItem>()
+        rawEntries.forEachIndexed { index, raw ->
+            val row = raw as? Map<*, *> ?: error("Vault page entry ${index + 1} is malformed")
+            entries += decryptVaultEntry(row, firebaseUid, vaultKey)
+        }
+        val nextCursor = responseObject["nextCursor"]?.toString()?.takeIf { it.isNotBlank() }
+        require(nextCursor == null || nextCursor.matches(Regex("[a-f0-9]{32}"))) {
+            "Server returned an invalid vault page cursor"
+        }
+        VaultPage(entries = entries, nextCursor = nextCursor)
+    }
+
+    private suspend fun decryptVaultEntry(
+        row: Map<*, *>,
+        firebaseUid: String,
+        vaultKey: ByteArray
+    ): VaultItem {
         val expectedFingerprint = VaultCrypto.keyFingerprint(firebaseUid, vaultKey)
-        SimpleJson.parseArray(response.body).map { row ->
-            val id = row["id"]?.toString() ?: error("Vault response is missing an entry ID")
-            val storedFingerprint = row["keyFingerprint"]?.toString()
-                ?: error("Vault response is missing its key fingerprint")
-            check(storedFingerprint == expectedFingerprint) {
-                "This record belongs to a different vault key. Pair a trusted device before opening it."
-            }
-            val algorithm = row["algorithm"]?.toString() ?: error("Vault response is missing its algorithm")
-            val schemaVersion = row["schemaVersion"]?.toString()?.toIntOrNull()
-                ?: error("Vault response is missing its schema version")
-            val nonce = VaultBase64.decode(row["nonce"]?.toString() ?: error("Vault response is missing its nonce"))
-            val ciphertext = VaultBase64.decode(
-                row["ciphertext"]?.toString() ?: error("Vault response is missing its ciphertext")
-            )
+        val id = row["id"]?.toString() ?: error("Vault response is missing an entry ID")
+        val storedFingerprint = row["keyFingerprint"]?.toString()
+            ?: error("Vault response is missing its key fingerprint")
+        check(storedFingerprint == expectedFingerprint) {
+            "This record belongs to a different vault key. Pair a trusted device before opening it."
+        }
+        val algorithm = row["algorithm"]?.toString() ?: error("Vault response is missing its algorithm")
+        val schemaVersion = row["schemaVersion"]?.toString()?.toIntOrNull()
+            ?: error("Vault response is missing its schema version")
+        val nonce = VaultBase64.decode(row["nonce"]?.toString() ?: error("Vault response is missing its nonce"))
+        val ciphertext = VaultBase64.decode(
+            row["ciphertext"]?.toString() ?: error("Vault response is missing its ciphertext")
+        )
 
-            val plaintext = VaultCrypto.decrypt(
-                keyBytes = vaultKey,
-                payload = VaultCrypto.EncryptedPayload(
-                    algorithm = algorithm,
-                    schemaVersion = schemaVersion,
-                    nonce = nonce,
-                    ciphertext = ciphertext
-                ),
-                firebaseUid = firebaseUid,
-                entryId = id
-            )
+        val plaintext = VaultCrypto.decrypt(
+            keyBytes = vaultKey,
+            payload = VaultCrypto.EncryptedPayload(
+                algorithm = algorithm,
+                schemaVersion = schemaVersion,
+                nonce = nonce,
+                ciphertext = ciphertext
+            ),
+            firebaseUid = firebaseUid,
+            entryId = id
+        )
+        try {
             val details = SimpleJson.parseObject(plaintext.decodeToString())
             val kindName = details["kind"]?.toString() ?: error("Decrypted vault record has no kind")
             val kind = VaultKind.entries.firstOrNull { it.name == kindName }
                 ?: error("Decrypted vault record contains an unknown kind")
             val title = details["title"]?.toString() ?: error("Decrypted vault record has no title")
 
-            VaultItem(
+            return VaultItem(
                 id = id,
                 kind = kind,
                 title = title,
@@ -286,6 +337,8 @@ object VaultApiClient {
                 note = details["note"]?.toString().orEmpty(),
                 favorite = details["favorite"] as? Boolean ?: false
             )
+        } finally {
+            plaintext.fill(0)
         }
     }
 

@@ -36,6 +36,9 @@ internal fun VaultWorkspace(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     items: List<VaultItem>,
+    hasMoreItems: Boolean,
+    isLoadingMore: Boolean,
+    onLoadMore: () -> Unit,
     selectedItemId: String?,
     onSelectItem: (String?) -> Unit,
     onOpenCreate: () -> Unit,
@@ -171,6 +174,15 @@ internal fun VaultWorkspace(
                         onSelect = { onSelectItem(it.id) },
                         onOpenCreate = onOpenCreate
                     )
+                    if (hasMoreItems) {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !isLoadingMore,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(if (isLoadingMore) "Carregando..." else "Carregar mais registros")
+                        }
+                    }
                 }
 
                 Box(
@@ -278,6 +290,15 @@ internal fun VaultWorkspace(
                         onSelect = { onSelectItem(it.id) },
                         onOpenCreate = onOpenCreate
                     )
+                    if (hasMoreItems) {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !isLoadingMore,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(if (isLoadingMore) "Carregando..." else "Carregar mais registros")
+                        }
+                    }
                 }
             }
 
