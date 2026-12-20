@@ -52,6 +52,13 @@ object VaultCrypto {
                 (byte.toInt() and 0xff).toString(16).padStart(2, '0')
             }
 
+    /**
+     * Keep a stable 128-bit ID when importing a backup or legacy record.
+     * UI/CSV-generated placeholder IDs are not server IDs and receive a fresh ID.
+     */
+    fun serverEntryId(preferredId: String): String =
+        preferredId.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: generateEntryId()
+
     fun associatedData(firebaseUid: String, entryId: String): ByteArray {
         require(firebaseUid.isNotBlank()) { "Firebase UID is required." }
         require(entryId.matches(Regex("[a-f0-9]{32}"))) { "Invalid vault entry ID." }
