@@ -10,7 +10,7 @@ actual suspend fun saveEncryptedVaultBackupFile(
 ): Boolean {
     val file = FileKit.openFileSaver(
         suggestedName = suggestedFileName.substringBeforeLast('.'),
-        defaultExtension = "kripta"
+        extension = "kripta"
     ) ?: return false
     file.write(content)
     return true
