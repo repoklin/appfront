@@ -35,6 +35,7 @@ internal val MutedText = Color(0xFF64748B)
 
 private enum class AuthStage {
     SIGNED_OUT,
+    LOCKED,
     LOADING_VAULT,
     UNLOCKED
 }
@@ -136,6 +137,30 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     session = authSession
                     vaultLoadError = null
                     stage = AuthStage.LOADING_VAULT
+                }
+            )
+
+            AuthStage.LOCKED -> VaultLockedScreen(
+                email = session?.email.orEmpty(),
+                error = vaultLoadError,
+                onUnlock = {
+                    vaultLoadError = null
+                    retryAttempt += 1
+                    stage = AuthStage.LOADING_VAULT
+                },
+                onSignOut = {
+                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
+                    vaultKey?.fill(0)
+                    vaultKey = null
+                    vaultItems = emptyList()
+                    nextVaultCursor = null
+                    isLoadingMore = false
+                    selectedItemId = null
+                    session = null
+                    pairingInput = ""
+                    requiresPairing = false
+                    vaultLoadError = null
+                    stage = AuthStage.SIGNED_OUT
                 }
             )
 
@@ -284,17 +309,23 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     }
                 },
                 onLock = {
-                    scope.launch { runCatching { signOutFromGoogle(authContext) } }
+                    val locked = lockVaultLocally(session, vaultKey, vaultItems)
+                    session = locked.session
+                    vaultKey = locked.vaultKey
+                    vaultItems = locked.items
                     selectedItemId = null
-                    vaultItems = emptyList()
                     nextVaultCursor = null
                     isLoadingMore = false
-                    vaultKey?.fill(0)
-                    vaultKey = null
-                    session = null
+                    showCreateDialog = false
+                    showGeneratorDialog = false
+                    showCsvDialog = false
+                    pairingCodeToShow = null
                     pairingInput = ""
                     requiresPairing = false
-                    stage = AuthStage.SIGNED_OUT
+                    isPairing = false
+                    operationError = null
+                    vaultLoadError = null
+                    stage = if (session != null) AuthStage.LOCKED else AuthStage.SIGNED_OUT
                 },
                 onSignOut = {
                     scope.launch { runCatching { signOutFromGoogle(authContext) } }
