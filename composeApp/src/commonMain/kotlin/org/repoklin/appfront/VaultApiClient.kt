@@ -426,7 +426,11 @@ object VaultApiClient {
             "favorite" to item.favorite
         ).encodeToByteArray()
 
-        val encrypted = VaultCrypto.encrypt(vaultKey, plaintext, firebaseUid, entryId)
+        val encrypted = try {
+            VaultCrypto.encrypt(vaultKey, plaintext, firebaseUid, entryId)
+        } finally {
+            plaintext.fill(0)
+        }
         val keyFingerprint = VaultCrypto.keyFingerprint(firebaseUid, vaultKey)
         val body = SimpleJson.objectJson(
             "id" to entryId,
