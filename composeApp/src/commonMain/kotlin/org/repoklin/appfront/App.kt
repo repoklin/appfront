@@ -67,6 +67,10 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         var session by remember { mutableStateOf<AuthSession?>(null) }
         var vaultKey by remember { mutableStateOf<ByteArray?>(null) }
         val srvbackUrl = remember { defaultBackendBaseUrl().trimEnd('/') }
+        val vaultRepository = remember(srvbackUrl) { SrvbackVaultRepository(srvbackUrl) }
+        val sessionStateHolder = remember(vaultRepository, vaultKeyStorage) {
+            VaultSessionStateHolder(vaultRepository, vaultKeyStorage)
+        }
         var activeTab by remember { mutableStateOf(FilterTab.ALL) }
         var searchQuery by remember { mutableStateOf("") }
         var vaultItems by remember { mutableStateOf(listOf<VaultItem>()) }
@@ -86,77 +90,37 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         LaunchedEffect(stage, session?.userId, retryAttempt) {
             if (stage != AuthStage.LOADING_VAULT) return@LaunchedEffect
             val activeSession = session
-            if (activeSession == null || activeSession.userId.isBlank() || activeSession.token.isBlank()) {
+            if (activeSession == null) {
                 vaultLoadError = "The verified Google session is missing. Sign in again."
                 return@LaunchedEffect
             }
 
             vaultLoadError = null
             requiresPairing = false
-            var pairingRequiredForThisAttempt = false
-            val result = runCatching {
-                vaultKeyStorage.prepare()
-
-                val existingKey = vaultKeyStorage.loadExisting(activeSession.userId)
-                val activeKey = existingKey ?: run {
-                    val remoteIsEmpty = VaultApiClient.remoteVaultIsEmpty(
-                        srvbackUrl,
-                        activeSession.token
-                    ).getOrThrow()
-                    if (!remoteIsEmpty) {
-                        pairingRequiredForThisAttempt = true
-                        error("This account already has encrypted records and needs a trusted-device pairing code.")
+            sessionStateHolder.open(activeSession)
+                .onSuccess { openedVault ->
+                    if (session?.userId == activeSession.userId) {
+                        vaultKey?.fill(0)
+                        vaultKey = openedVault.key
+                        vaultItems = openedVault.items
+                        selectedItemId = null
+                        pairingInput = ""
+                        requiresPairing = false
+                        stage = AuthStage.UNLOCKED
+                    } else {
+                        openedVault.key.fill(0)
                     }
-                    vaultKeyStorage.provisionForEmptyVault(activeSession.userId, remoteIsEmpty)
                 }
-
-                VaultApiClient.registerVaultKey(
-                    baseUrl = srvbackUrl,
-                    token = activeSession.token,
-                    firebaseUid = activeSession.userId,
-                    vaultKey = activeKey
-                ).onFailure { error ->
-                    if (error is VaultKeyMismatchException) {
-                        pairingRequiredForThisAttempt = true
-                    }
-                }.getOrThrow()
-
-                val loadedItems = VaultApiClient.fetchSrvbackVault(
-                    baseUrl = srvbackUrl,
-                    token = activeSession.token,
-                    firebaseUid = activeSession.userId,
-                    vaultKey = activeKey
-                ).getOrThrow()
-
-                activeKey to loadedItems
-            }
-
-            result.onSuccess { (activeKey, loadedItems) ->
-                if (session?.userId == activeSession.userId) {
-                    vaultKey?.fill(0)
-                    vaultKey = activeKey
-                    vaultItems = loadedItems
-                    selectedItemId = null
-                    requiresPairing = false
-                    pairingInput = ""
-                    stage = AuthStage.UNLOCKED
-                } else {
-                    activeKey.fill(0)
+                .onFailure { error ->
+                    requiresPairing = error is TrustedDevicePairingRequiredException
+                    if (requiresPairing) pairingInput = ""
+                    vaultLoadError = error.message ?: "Could not safely open the encrypted vault."
                 }
-            }.onFailure { error ->
-                requiresPairing = pairingRequiredForThisAttempt
-                if (pairingRequiredForThisAttempt) pairingInput = ""
-                vaultLoadError = if (pairingRequiredForThisAttempt) {
-                    "This device does not have the registered vault key, or the account already contains encrypted records. Enter a one-time code from another trusted device."
-                } else {
-                    error.message ?: "Could not safely open the encrypted vault."
-                }
-            }
         }
 
         when (stage) {
             AuthStage.SIGNED_OUT -> LoginScreen(
-                srvbackUrl = srvbackUrl,
+                repository = vaultRepository,
                 authContext = authContext,
                 onAuthenticated = { authSession ->
                     vaultKey?.fill(0)
@@ -182,49 +146,25 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     } else {
                         isPairing = true
                         scope.launch {
-                            val paired = runCatching {
-                                val recoveredKey = VaultApiClient.recoverVaultKey(
-                                    baseUrl = srvbackUrl,
-                                    token = activeSession.token,
-                                    firebaseUid = activeSession.userId,
-                                    pairingCode = pairingInput
-                                ).getOrThrow()
-                                try {
-                                    vaultKeyStorage.storeRecoveredKey(
-                                        firebaseUid = activeSession.userId,
-                                        recoveredKey = recoveredKey,
-                                        replaceExistingAfterVerifiedTransfer = true
-                                    )
-                                    val loadedItems = VaultApiClient.fetchSrvbackVault(
-                                        baseUrl = srvbackUrl,
-                                        token = activeSession.token,
-                                        firebaseUid = activeSession.userId,
-                                        vaultKey = recoveredKey
-                                    ).getOrThrow()
-                                    recoveredKey to loadedItems
-                                } catch (error: Throwable) {
-                                    recoveredKey.fill(0)
-                                    throw error
-                                }
-                            }
-                            paired.onSuccess { (recoveredKey, loadedItems) ->
-                                if (session?.userId == activeSession.userId) {
-                                    vaultKey?.fill(0)
-                                    vaultKey = recoveredKey
-                                    vaultItems = loadedItems
-                                    selectedItemId = null
-                                    pairingInput = ""
-                                    requiresPairing = false
-                                    isPairing = false
-                                    stage = AuthStage.UNLOCKED
-                                } else {
-                                    recoveredKey.fill(0)
+                            sessionStateHolder.pair(activeSession, pairingInput)
+                                .onSuccess { openedVault ->
+                                    if (session?.userId == activeSession.userId) {
+                                        vaultKey?.fill(0)
+                                        vaultKey = openedVault.key
+                                        vaultItems = openedVault.items
+                                        selectedItemId = null
+                                        pairingInput = ""
+                                        requiresPairing = false
+                                        stage = AuthStage.UNLOCKED
+                                    } else {
+                                        openedVault.key.fill(0)
+                                    }
                                     isPairing = false
                                 }
-                            }.onFailure { error ->
-                                isPairing = false
-                                vaultLoadError = error.message ?: "Could not recover the vault key."
-                            }
+                                .onFailure { error ->
+                                    isPairing = false
+                                    vaultLoadError = error.message ?: "Could not recover the vault key."
+                                }
                         }
                     }
                 },
@@ -264,8 +204,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         operationError = "The vault is locked. Reopen it before adding a trusted device."
                     } else {
                         scope.launch {
-                            VaultApiClient.createDevicePairingCode(
-                                baseUrl = srvbackUrl,
+                            vaultRepository.createDevicePairingCode(
                                 token = activeSession.token,
                                 firebaseUid = activeSession.userId,
                                 vaultKey = activeKey
@@ -283,8 +222,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         operationError = "The vault is locked. Reopen it before deleting an item."
                     } else {
                         scope.launch {
-                            VaultApiClient.deleteSrvbackItem(
-                                baseUrl = srvbackUrl,
+                            vaultRepository.deleteItem(
                                 token = activeSession.token,
                                 firebaseUid = activeSession.userId,
                                 vaultKey = activeKey,
@@ -306,8 +244,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     } else {
                         val updatedItem = target.copy(favorite = !target.favorite)
                         scope.launch {
-                            VaultApiClient.updateSrvbackItem(
-                                baseUrl = srvbackUrl,
+                            vaultRepository.updateItem(
                                 token = activeSession.token,
                                 firebaseUid = activeSession.userId,
                                 vaultKey = activeKey,
@@ -354,8 +291,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         operationError = "The vault is locked. Reopen it before adding an item."
                     } else {
                         scope.launch {
-                            VaultApiClient.saveSrvbackItem(
-                                baseUrl = srvbackUrl,
+                            vaultRepository.saveItem(
                                 token = activeSession.token,
                                 firebaseUid = activeSession.userId,
                                 vaultKey = activeKey,
@@ -428,8 +364,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                             val savedItems = mutableListOf<VaultItem>()
                             var failure: Throwable? = null
                             for (item in imported) {
-                                val saved = VaultApiClient.saveSrvbackItem(
-                                    baseUrl = srvbackUrl,
+                                val saved = vaultRepository.saveItem(
                                     token = activeSession.token,
                                     firebaseUid = activeSession.userId,
                                     vaultKey = activeKey,
