@@ -9,7 +9,8 @@ actual suspend fun executeHttpRequest(
     url: String,
     method: String,
     body: String?,
-    bearerToken: String?
+    bearerToken: String?,
+    appCheckToken: String?
 ): HttpResponseData = suspendCoroutine { cont ->
     val options = js("({})")
     options.method = method
@@ -17,6 +18,9 @@ actual suspend fun executeHttpRequest(
     headers["Content-Type"] = "application/json"
     if (bearerToken != null) {
         headers["Authorization"] = "Bearer $bearerToken"
+    }
+    if (appCheckToken != null) {
+        headers["X-Firebase-AppCheck"] = appCheckToken
     }
     options.headers = headers
     if (body != null) {

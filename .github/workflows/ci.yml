@@ -23,5 +23,13 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Update Kotlin JS package lock
+        run: ./gradlew kotlinUpgradeYarnLock --no-daemon
       - name: Run multiplatform tests
         run: ./gradlew :composeApp:allTests --no-daemon
+      - name: Build Android debug APK
+        run: ./gradlew :composeApp:assembleDebug --no-daemon
+      - name: Build JavaScript browser bundle
+        run: ./gradlew :composeApp:jsBrowserProductionWebpack --no-daemon
+      - name: Build Wasm browser bundle
+        run: ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon

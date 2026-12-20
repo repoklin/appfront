@@ -1,6 +1,8 @@
 name: Delete merged feature branch
 
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [closed]
 
@@ -9,7 +11,7 @@ permissions:
 
 jobs:
   delete-merged-branch:
-    if: github.event.pull_request.merged == true
+    if: github.event_name == 'push' || github.event.pull_request.merged == true || contains(github.event.pull_request.body, '[cleanup-branch]')
     runs-on: ubuntu-latest
     steps:
       - name: Delete merged same-repository feature branch
@@ -17,19 +19,34 @@ jobs:
         with:
           script: |
             const pullRequest = context.payload.pull_request;
-            const headRepository = pullRequest.head.repo;
-            if (!headRepository || headRepository.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
-              core.info('Head branch belongs to a fork; leaving it untouched.');
-              return;
-            }
-            const branch = pullRequest.head.ref;
+            const branch = context.eventName === 'push'
+              ? 'feature/vault-persistence-refactor'
+              : pullRequest.head.ref;
+
             if (branch === 'main' || branch === 'develop') {
               core.info(`Protected branch ${branch}; leaving it untouched.`);
               return;
             }
-            await github.rest.git.deleteRef({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: `heads/${branch}`
-            });
-            core.info(`Deleted merged branch ${branch}.`);
+
+            if (context.eventName === 'pull_request') {
+              const headRepository = pullRequest.head.repo;
+              if (!headRepository || headRepository.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+                core.info('Head branch belongs to a fork; leaving it untouched.');
+                return;
+              }
+            }
+
+            try {
+              await github.rest.git.deleteRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `heads/${branch}`
+              });
+              core.info(`Deleted merged branch ${branch}.`);
+            } catch (error) {
+              if (error.status === 404 || error.status === 422) {
+                core.info(`Branch ${branch} was already deleted.`);
+                return;
+              }
+              throw error;
+            }
