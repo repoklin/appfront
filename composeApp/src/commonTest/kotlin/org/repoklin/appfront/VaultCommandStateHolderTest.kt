@@ -1,0 +1,186 @@
+package org.repoklin.appfront
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class VaultCommandStateHolderTest {
+    private val session = AuthSession(
+        email = "owner@example.test",
+        userId = "firebase-owner-1",
+        token = "firebase-token",
+        source = "test"
+    )
+    private val key = ByteArray(32) { 6 }
+
+    @Test
+    fun createReportsSuccessOnlyAfterRepositoryConfirmsPersistence() = runTest {
+        val repository = FakeVaultRepository()
+        val holder = VaultCommandStateHolder(repository)
+        val item = item("New record")
+
+        val result = holder.create(session, key, item)
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, repository.saveCalls)
+        assertEquals(item.title, result.getOrThrow().title)
+    }
+
+    @Test
+    fun failedUpdateAndDeleteRemainFailures() = runTest {
+        val repository = FakeVaultRepository().apply {
+            updateResult = Result.failure(IllegalStateException("write rejected"))
+            deleteResult = Result.failure(IllegalStateException("delete rejected"))
+        }
+        val holder = VaultCommandStateHolder(repository)
+        val target = item("Existing")
+
+        val update = holder.toggleFavorite(session, key, target)
+        val delete = holder.delete(session, key, target.id)
+
+        assertTrue(update.isFailure)
+        assertEquals("write rejected", update.exceptionOrNull()?.message)
+        assertTrue(delete.isFailure)
+        assertEquals("delete rejected", delete.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun favoriteUpdatePersistsTheChangedValue() = runTest {
+        val repository = FakeVaultRepository()
+        val holder = VaultCommandStateHolder(repository)
+
+        val result = holder.toggleFavorite(session, key, item("Favorite", favorite = false))
+
+        assertTrue(result.isSuccess)
+        assertTrue(repository.lastUpdatedItem?.favorite == true)
+        assertTrue(result.getOrThrow().favorite)
+    }
+
+    @Test
+    fun importReportsExactPartialResultsAndStopsAtFirstFailure() = runTest {
+        val repository = FakeVaultRepository().apply {
+            saveHandler = { value ->
+                if (value.title == "Third") {
+                    Result.failure(IllegalStateException("Firestore unavailable"))
+                } else {
+                    Result.success(value.copy(id = "persisted-${value.title}"))
+                }
+            }
+        }
+        val holder = VaultCommandStateHolder(repository)
+        val result = holder.importItems(
+            session,
+            key,
+            listOf(item("First"), item("Second"), item("Third"), item("Fourth"))
+        ).getOrThrow()
+
+        assertEquals(4, result.requestedCount)
+        assertEquals(2, result.savedCount)
+        assertEquals(2, result.failedCount)
+        assertFalse(result.isComplete)
+        assertEquals("Firestore unavailable", result.failure?.message)
+        assertEquals(listOf("persisted-First", "persisted-Second"), result.savedItems.map { it.id })
+        assertEquals(3, repository.saveCalls)
+    }
+
+    @Test
+    fun repeatedSubmissionForSameCreateIsRejectedWhileFirstWriteIsInFlight() = runTest {
+        val repository = FakeVaultRepository()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Result<VaultItem>>()
+        repository.saveHandler = {
+            started.complete(Unit)
+            release.await()
+        }
+        val holder = VaultCommandStateHolder(repository)
+        val value = item("Single submit")
+
+        val first = async { holder.create(session, key, value) }
+        started.await()
+        val second = holder.create(session, key, value)
+
+        assertTrue(second.isFailure)
+        assertTrue(second.exceptionOrNull()?.message.orEmpty().contains("already in progress"))
+        assertEquals(1, repository.saveCalls)
+
+        release.complete(Result.success(value.copy(id = "persisted")))
+        assertTrue(first.await().isSuccess)
+        assertEquals(1, repository.saveCalls)
+    }
+
+    private fun item(title: String, favorite: Boolean = false) = VaultItem(
+        id = title.lowercase().replace(' ', '-') + "-record",
+        kind = VaultKind.NOTE,
+        title = title,
+        subtitle = "Secure note",
+        favorite = favorite
+    )
+
+    private class FakeVaultRepository : VaultRepository {
+        var saveCalls = 0
+        var saveHandler: (suspend (VaultItem) -> Result<VaultItem>)? = null
+        var updateResult: Result<VaultItem>? = null
+        var deleteResult: Result<Unit>? = null
+        var lastUpdatedItem: VaultItem? = null
+
+        override suspend fun loginFirebaseToken(idToken: String): Result<AuthSession> =
+            Result.success(AuthSession("owner@example.test", "firebase-owner-1", idToken, "test"))
+
+        override suspend fun createDevicePairingCode(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray
+        ): Result<DevicePairingCode> = Result.success(DevicePairingCode("code", "later"))
+
+        override suspend fun recoverVaultKey(
+            token: String,
+            firebaseUid: String,
+            pairingCode: String
+        ): Result<ByteArray> = Result.success(ByteArray(32))
+
+        override suspend fun registerVaultKey(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray
+        ): Result<String> = Result.success("fingerprint")
+
+        override suspend fun remoteVaultIsEmpty(token: String): Result<Boolean> = Result.success(true)
+
+        override suspend fun fetchVault(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray
+        ): Result<List<VaultItem>> = Result.success(emptyList())
+
+        override suspend fun saveItem(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray,
+            item: VaultItem
+        ): Result<VaultItem> {
+            saveCalls += 1
+            return saveHandler?.invoke(item) ?: Result.success(item.copy(id = "persisted-${item.id}"))
+        }
+
+        override suspend fun updateItem(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray,
+            item: VaultItem
+        ): Result<VaultItem> {
+            lastUpdatedItem = item
+            return updateResult ?: Result.success(item)
+        }
+
+        override suspend fun deleteItem(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray,
+            itemId: String
+        ): Result<Unit> = deleteResult ?: Result.success(Unit)
+    }
+}
