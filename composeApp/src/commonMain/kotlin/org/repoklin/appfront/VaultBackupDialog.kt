@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
+import io.github.vinceglb.filekit.readBytes
 import io.github.vinceglb.filekit.readString
 import io.github.vinceglb.filekit.size
 import kotlinx.coroutines.CancellationException
@@ -41,13 +43,15 @@ internal fun VaultBackupDialog(
     vaultKey: ByteArray,
     onLoadAllItems: suspend () -> List<VaultItem>,
     onDismiss: () -> Unit,
-    onImport: (List<VaultItem>) -> Unit
+    onImport: (List<VaultItem>, isLegacyMigration: Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var isExporting by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<List<VaultItem>?>(null) }
+    var pendingLegacyMigration by remember { mutableStateOf<List<VaultItem>?>(null) }
+    var confirmLegacyOwner by remember { mutableStateOf(false) }
     var existingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val filePicker = rememberFilePickerLauncher(
@@ -84,6 +88,96 @@ internal fun VaultBackupDialog(
         }
     }
 
+    val legacyFilePicker = rememberFilePickerLauncher(
+        type = FileKitType.File("json"),
+        onError = { failure ->
+            error = failure.message ?: "Could not open the legacy JSON file picker."
+        }
+    ) { file: PlatformFile? ->
+        if (file != null) {
+            scope.launch {
+                error = null
+                status = "Inspecting legacy plaintext export…"
+                try {
+                    require(file.size() in 1..MAX_BACKUP_FILE_BYTES) {
+                        "The legacy export is empty or exceeds the 50 MB limit."
+                    }
+                    val sourceBytes = file.readBytes()
+                    val legacyItems = try {
+                        LegacyVaultMigrationCodec.parse(sourceBytes.decodeToString())
+                    } finally {
+                        sourceBytes.fill(0)
+                    }
+                    val currentVault = onLoadAllItems()
+                    existingIds = currentVault.mapTo(mutableSetOf()) { it.id }
+                    pendingLegacyMigration = legacyItems
+                    confirmLegacyOwner = false
+                    status = null
+                } catch (failure: Throwable) {
+                    if (failure is CancellationException) throw failure
+                    error = failure.message ?: "The legacy plaintext export could not be parsed safely."
+                    status = null
+                }
+            }
+        }
+    }
+
+    val legacyItems = pendingLegacyMigration
+    if (legacyItems != null) {
+        val newItems = entriesMissingFromVault(legacyItems, existingIds)
+        val skippedExisting = legacyItems.size - newItems.size
+        val counts = newItems.groupingBy { it.kind.shortLabel }.eachCount()
+            .entries.joinToString { "${it.value} ${it.key}" }
+        AlertDialog(
+            onDismissRequest = {
+                pendingLegacyMigration = null
+                confirmLegacyOwner = false
+            },
+            title = { Text("Migrate legacy vault records") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${legacyItems.size} legacy records were parsed using the exact previous srvback format.")
+                    Text("${newItems.size} records are new to this vault; $skippedExisting IDs already exist and will be skipped.")
+                    if (newItems.isNotEmpty()) Text("New records: $counts.")
+                    Text(
+                        "Important: the old field named encryptedPayload was actually plaintext JSON. The old iv value 'v1-kmp' was only a marker, not encryption. This JSON file contains readable secrets until this device encrypts each record for the new vault."
+                    )
+                    Text(
+                        "The legacy file has no verified Firebase UID. You must confirm that it belongs to the same person/account as the Google account currently signed in."
+                    )
+                    Checkbox(
+                        checked = confirmLegacyOwner,
+                        onCheckedChange = { confirmLegacyOwner = it }
+                    )
+                    Text("I confirm that this legacy export belongs to the current account and I want to migrate its new records.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingLegacyMigration = null
+                        confirmLegacyOwner = false
+                        if (newItems.isNotEmpty()) onImport(newItems, true)
+                    },
+                    enabled = confirmLegacyOwner && newItems.isNotEmpty()
+                ) {
+                    Text(if (newItems.isEmpty()) "All legacy records already exist" else "Encrypt and migrate ${newItems.size} records")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingLegacyMigration = null
+                        confirmLegacyOwner = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+        return
+    }
+
     val restoreItems = pendingRestore
     if (restoreItems != null) {
         val newItems = entriesMissingFromVault(restoreItems, existingIds)
@@ -108,7 +202,7 @@ internal fun VaultBackupDialog(
                 Button(
                     onClick = {
                         pendingRestore = null
-                        if (newItems.isNotEmpty()) onImport(newItems)
+                        if (newItems.isNotEmpty()) onImport(newItems, false)
                     },
                     enabled = newItems.isNotEmpty()
                 ) {
@@ -182,6 +276,12 @@ internal fun VaultBackupDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Restore from .kripta file")
+                }
+                OutlinedButton(
+                    onClick = { legacyFilePicker.launch() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Migrate legacy JSON export")
                 }
                 status?.let { Text(it) }
                 error?.let { Text(it) }
