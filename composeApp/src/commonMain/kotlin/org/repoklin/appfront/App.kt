@@ -71,6 +71,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         val sessionStateHolder = remember(vaultRepository, vaultKeyStorage) {
             VaultSessionStateHolder(vaultRepository, vaultKeyStorage)
         }
+        val vaultCommands = remember(vaultRepository) { VaultCommandStateHolder(vaultRepository) }
         var activeTab by remember { mutableStateOf(FilterTab.ALL) }
         var searchQuery by remember { mutableStateOf("") }
         var vaultItems by remember { mutableStateOf(listOf<VaultItem>()) }
@@ -222,12 +223,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         operationError = "The vault is locked. Reopen it before deleting an item."
                     } else {
                         scope.launch {
-                            vaultRepository.deleteItem(
-                                token = activeSession.token,
-                                firebaseUid = activeSession.userId,
-                                vaultKey = activeKey,
-                                itemId = target.id
-                            ).onSuccess {
+                            vaultCommands.delete(activeSession, activeKey, target.id).onSuccess {
                                 vaultItems = vaultItems.filterNot { it.id == target.id }
                                 if (selectedItemId == target.id) selectedItemId = null
                             }.onFailure { error ->
@@ -242,14 +238,8 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     if (activeSession == null || activeKey == null) {
                         operationError = "The vault is locked. Reopen it before changing favorites."
                     } else {
-                        val updatedItem = target.copy(favorite = !target.favorite)
                         scope.launch {
-                            vaultRepository.updateItem(
-                                token = activeSession.token,
-                                firebaseUid = activeSession.userId,
-                                vaultKey = activeKey,
-                                item = updatedItem
-                            ).onSuccess { saved ->
+                            vaultCommands.toggleFavorite(activeSession, activeKey, target).onSuccess { saved ->
                                 vaultItems = vaultItems.map { if (it.id == target.id) saved else it }
                             }.onFailure { error ->
                                 operationError = error.message ?: "Could not update the encrypted entry."
@@ -291,12 +281,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         operationError = "The vault is locked. Reopen it before adding an item."
                     } else {
                         scope.launch {
-                            vaultRepository.saveItem(
-                                token = activeSession.token,
-                                firebaseUid = activeSession.userId,
-                                vaultKey = activeKey,
-                                item = newItem
-                            ).onSuccess { saved ->
+                            vaultCommands.create(activeSession, activeKey, newItem).onSuccess { saved ->
                                 vaultItems = listOf(saved) + vaultItems
                                 selectedItemId = saved.id
                                 showCreateDialog = false
@@ -361,33 +346,21 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         operationError = "The vault is locked. Reopen it before importing."
                     } else {
                         scope.launch {
-                            val savedItems = mutableListOf<VaultItem>()
-                            var failure: Throwable? = null
-                            for (item in imported) {
-                                val saved = vaultRepository.saveItem(
-                                    token = activeSession.token,
-                                    firebaseUid = activeSession.userId,
-                                    vaultKey = activeKey,
-                                    item = item
-                                )
-                                if (saved.isSuccess) {
-                                    savedItems += saved.getOrThrow()
-                                } else {
-                                    failure = saved.exceptionOrNull()
-                                    break
+                            val result = vaultCommands.importItems(activeSession, activeKey, imported)
+                                .getOrElse { failure ->
+                                    operationError = "No entries were imported. The CSV remains available for retry. ${failure.message.orEmpty()}"
+                                    return@launch
                                 }
+                            if (result.savedItems.isNotEmpty()) {
+                                vaultItems = result.savedItems + vaultItems
                             }
-                            if (savedItems.isNotEmpty()) vaultItems = savedItems + vaultItems
-                            if (failure == null) {
+                            if (result.isComplete) {
                                 showCsvDialog = false
-                            } else if (savedItems.isEmpty()) {
-                                // Nothing was committed, so the user can safely retry the same CSV.
-                                operationError = "No entries were imported. The CSV remains available for retry. ${failure.message.orEmpty()}"
+                            } else if (result.savedCount == 0) {
+                                operationError = "No entries were imported. The CSV remains available for retry. ${result.failure?.message.orEmpty()}"
                             } else {
-                                // Some entries were already committed. Close the import dialog to avoid
-                                // a full-file retry that would create duplicates.
                                 showCsvDialog = false
-                                operationError = "Partial import: ${savedItems.size} of ${imported.size} entries were saved. Do not import the full CSV again; remove the successful entries from the source before retrying. ${failure.message.orEmpty()}"
+                                operationError = "Partial import: ${result.savedCount} of ${result.requestedCount} entries were saved. Do not import the full CSV again; remove the successful entries from the source before retrying. ${result.failure?.message.orEmpty()}"
                             }
                         }
                     }
