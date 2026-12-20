@@ -420,30 +420,15 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     firebaseUid = activeSession.userId,
                     vaultKey = activeKey,
                     onLoadAllItems = {
-                        val allItems = mutableListOf<VaultItem>()
-                        val seenIds = mutableSetOf<String>()
-                        var cursor: String? = null
-                        var pageCount = 0
-                        do {
-                            check(session?.userId == activeSession.userId && vaultKey === activeKey) {
-                                "The vault was locked or the account changed while preparing the backup."
-                            }
-                            val page = vaultRepository.fetchVaultPage(
-                                token = activeSession.token,
-                                firebaseUid = activeSession.userId,
-                                vaultKey = activeKey,
-                                limit = 100,
-                                cursor = cursor
-                            ).getOrThrow()
-                            page.entries.forEach { item ->
-                                if (seenIds.add(item.id)) allItems += item
-                            }
-                            cursor = page.nextCursor
-                            pageCount += 1
-                            check(pageCount <= 10_000) {
-                                "The vault returned too many pages to create a safe backup."
-                            }
-                        } while (cursor != null)
+                        check(session?.userId == activeSession.userId && vaultKey === activeKey) {
+                            "The vault was locked or the account changed while preparing the backup."
+                        }
+                        val allItems = vaultRepository.fetchAllVaultPages(
+                            token = activeSession.token,
+                            firebaseUid = activeSession.userId,
+                            vaultKey = activeKey,
+                            pageSize = 100
+                        )
                         check(session?.userId == activeSession.userId && vaultKey === activeKey) {
                             "The vault was locked or the account changed before backup completion."
                         }
