@@ -69,13 +69,25 @@ class VaultCommandStateHolder(
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("There are no valid entries to import."))
         }
+        if (items.any { !it.id.matches(Regex("[a-f0-9]{32}")) }) {
+            return Result.failure(
+                IllegalArgumentException("Imported records must retain their original 128-bit IDs.")
+            )
+        }
         return guarded("import:${items.hashCode()}") {
             val saved = mutableListOf<VaultItem>()
             var failure: Throwable? = null
             for (item in items) {
                 val result = repository.saveItem(session.token, session.userId, vaultKey, item)
                 if (result.isSuccess) {
-                    saved += result.getOrThrow()
+                    val persisted = result.getOrThrow()
+                    if (persisted.id != item.id) {
+                        failure = IllegalStateException(
+                            "The server changed an imported record ID; the restore was stopped to prevent duplicate records."
+                        )
+                        break
+                    }
+                    saved += persisted
                 } else {
                     failure = result.exceptionOrNull()
                     break
