@@ -214,6 +214,107 @@ class VaultCommandStateHolderTest {
         assertEquals(1, repository.saveCalls)
     }
 
+    @Test
+    fun legacyMigrationPartialFailureCanRetrySameFileWithoutDuplicatingSavedRecords() = runTest {
+        val legacyJson = listOf(
+            legacyRecordJson("0".repeat(32), "First legacy record"),
+            legacyRecordJson("1".repeat(32), "Second legacy record"),
+            legacyRecordJson("2".repeat(32), "Third legacy record")
+        ).joinToString(prefix = "[", postfix = "]")
+        val legacyItems = LegacyVaultMigrationCodec.parse(legacyJson)
+
+        val firstRepository = FakeVaultRepository().apply {
+            saveHandler = { value ->
+                if (value.title == "Third legacy record") {
+                    Result.failure(IllegalStateException("temporary Firestore failure"))
+                } else {
+                    Result.success(value)
+                }
+            }
+        }
+        val firstHolder = VaultCommandStateHolder(firstRepository)
+        val firstAttempt = firstHolder.importItems(
+            session,
+            key,
+            legacyItems,
+            requireStableIds = true
+        ).getOrThrow()
+
+        assertEquals(3, firstAttempt.requestedCount)
+        assertEquals(2, firstAttempt.savedCount)
+        assertEquals(1, firstAttempt.failedCount)
+        assertFalse(firstAttempt.isComplete)
+
+        val alreadyMigratedIds = firstAttempt.savedItems.mapTo(mutableSetOf()) { it.id }
+        val retryCandidates = entriesMissingFromVault(legacyItems, alreadyMigratedIds)
+        assertEquals(1, retryCandidates.size)
+        assertEquals("Third legacy record", retryCandidates.single().title)
+
+        val retryRepository = FakeVaultRepository().apply {
+            saveHandler = { value -> Result.success(value) }
+        }
+        val retryHolder = VaultCommandStateHolder(retryRepository)
+        val retry = retryHolder.importItems(
+            session,
+            key,
+            retryCandidates,
+            requireStableIds = true
+        ).getOrThrow()
+
+        val finalIds = alreadyMigratedIds + retry.savedItems.map { it.id }
+        val skippedOnRetry = legacyItems.size - retryCandidates.size
+
+        assertTrue(retry.isComplete)
+        assertEquals(1, retry.requestedCount)
+        assertEquals(1, retry.savedCount)
+        assertEquals(0, retry.failedCount)
+        assertEquals(2, skippedOnRetry)
+        assertEquals(3, finalIds.size)
+        assertEquals(legacyItems.map { it.id }.toSet(), finalIds)
+        assertEquals(1, retryRepository.saveCalls)
+    }
+
+    @Test
+    fun duplicateConcurrentLegacyImportsAreRejectedForTheSameStableBatch() = runTest {
+        val imported = listOf(item("Legacy retry").copy(id = "c".repeat(32)))
+        val repository = FakeVaultRepository()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Result<VaultItem>>()
+        repository.saveHandler = {
+            started.complete(Unit)
+            release.await()
+        }
+        val holder = VaultCommandStateHolder(repository)
+
+        val first = async {
+            holder.importItems(session, key, imported, requireStableIds = true)
+        }
+        started.await()
+        val duplicate = holder.importItems(session, key, imported, requireStableIds = true)
+
+        assertTrue(duplicate.isFailure)
+        assertTrue(duplicate.exceptionOrNull()?.message.orEmpty().contains("already in progress"))
+        assertEquals(1, repository.saveCalls)
+
+        release.complete(Result.success(imported.single()))
+        val result = first.await().getOrThrow()
+        assertTrue(result.isComplete)
+        assertEquals(1, result.savedCount)
+        assertEquals(1, repository.saveCalls)
+    }
+
+    private fun legacyRecordJson(id: String, title: String): String = SimpleJson.objectJson(
+        "id" to id,
+        "kind" to "NOTE",
+        "title" to title,
+        "encryptedPayload" to SimpleJson.objectJson(
+            "subtitle" to "Legacy note",
+            "note" to "Legacy private text"
+        ),
+        "iv" to LegacyVaultMigrationCodec.LEGACY_IV_MARKER,
+        "favorite" to false
+    )
+
     private fun item(title: String, favorite: Boolean = false) = VaultItem(
         id = title.lowercase().replace(' ', '-') + "-record",
         kind = VaultKind.NOTE,
