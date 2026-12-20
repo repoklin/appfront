@@ -442,7 +442,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         } else {
                             showBackupDialog = false
                             scope.launch {
-                                val result = vaultCommands.importItems(activeSession, activeKey, restored)
+                                val result = vaultCommands.importItems(activeSession, activeKey, restored, requireStableIds = true)
                                     .getOrElse { failure ->
                                         operationError = if (isLegacyMigration) {
                                             "No legacy records were migrated. The source file remains unchanged; retry after reviewing the error. ${failure.message.orEmpty()}"
