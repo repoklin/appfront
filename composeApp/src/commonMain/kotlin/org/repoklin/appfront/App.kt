@@ -82,6 +82,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
         var showCreateDialog by remember { mutableStateOf(false) }
         var showGeneratorDialog by remember { mutableStateOf(false) }
         var showCsvDialog by remember { mutableStateOf(false) }
+        var showBackupDialog by remember { mutableStateOf(false) }
         var requiresPairing by remember { mutableStateOf(false) }
         var pairingInput by remember { mutableStateOf("") }
         var isPairing by remember { mutableStateOf(false) }
@@ -259,6 +260,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                 onOpenCreate = { showCreateDialog = true },
                 onOpenGenerator = { showGeneratorDialog = true },
                 onOpenCsv = { showCsvDialog = true },
+                onOpenBackup = { showBackupDialog = true },
                 onAddTrustedDevice = {
                     val activeSession = session
                     val activeKey = vaultKey
@@ -319,6 +321,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                     showCreateDialog = false
                     showGeneratorDialog = false
                     showCsvDialog = false
+                    showBackupDialog = false
                     pairingCodeToShow = null
                     pairingInput = ""
                     requiresPairing = false
@@ -404,6 +407,45 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
 
         if (showGeneratorDialog) {
             PasswordGeneratorDialog(onDismiss = { showGeneratorDialog = false })
+        }
+
+        if (showBackupDialog) {
+            val activeSession = session
+            val activeKey = vaultKey
+            if (activeSession == null || activeKey == null) {
+                showBackupDialog = false
+                operationError = "The vault is locked. Reopen it before creating or restoring a backup."
+            } else {
+                VaultBackupDialog(
+                    firebaseUid = activeSession.userId,
+                    vaultKey = activeKey,
+                    items = vaultItems,
+                    onDismiss = { showBackupDialog = false },
+                    onImport = { restored ->
+                        if (session?.userId != activeSession.userId || vaultKey !== activeKey) {
+                            showBackupDialog = false
+                            operationError = "The vault was locked or the account changed. No backup records were imported."
+                        } else {
+                            showBackupDialog = false
+                            scope.launch {
+                                val result = vaultCommands.importItems(activeSession, activeKey, restored)
+                                    .getOrElse { failure ->
+                                        operationError = "No backup records were imported. Retry from the encrypted backup file. ${failure.message.orEmpty()}"
+                                        return@launch
+                                    }
+                                if (result.savedItems.isNotEmpty()) {
+                                    vaultItems = mergeVaultPage(result.savedItems, vaultItems)
+                                }
+                                if (result.isComplete) {
+                                    operationError = "Restored ${result.savedCount} new records from the encrypted backup."
+                                } else {
+                                    operationError = "Partial backup restore: ${result.savedCount} of ${result.requestedCount} records were saved. The successful entries have new IDs; do not repeat the entire restore. ${result.failure?.message.orEmpty()}"
+                                }
+                            }
+                        }
+                    }
+                )
+            }
         }
 
         if (showCsvDialog) {
