@@ -59,11 +59,12 @@ class VaultCommandStateHolder(
             var failure: Throwable? = null
             for (item in items) {
                 val result = repository.saveItem(session.token, session.userId, vaultKey, item)
-                result.onSuccess { saved += it }
-                    .onFailure {
-                        failure = it
-                        break
-                    }
+                if (result.isSuccess) {
+                    saved += result.getOrThrow()
+                } else {
+                    failure = result.exceptionOrNull()
+                    break
+                }
             }
             Result.success(
                 VaultImportResult(
