@@ -435,25 +435,37 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                         allItems
                     },
                     onDismiss = { showBackupDialog = false },
-                    onImport = { restored ->
+                    onImport = { restored, isLegacyMigration ->
                         if (session?.userId != activeSession.userId || vaultKey !== activeKey) {
                             showBackupDialog = false
-                            operationError = "The vault was locked or the account changed. No backup records were imported."
+                            operationError = "The vault was locked or the account changed. No import was performed."
                         } else {
                             showBackupDialog = false
                             scope.launch {
                                 val result = vaultCommands.importItems(activeSession, activeKey, restored)
                                     .getOrElse { failure ->
-                                        operationError = "No backup records were imported. Retry from the encrypted backup file. ${failure.message.orEmpty()}"
+                                        operationError = if (isLegacyMigration) {
+                                            "No legacy records were migrated. The source file remains unchanged; retry after reviewing the error. ${failure.message.orEmpty()}"
+                                        } else {
+                                            "No backup records were imported. Retry from the encrypted backup file. ${failure.message.orEmpty()}"
+                                        }
                                         return@launch
                                     }
                                 if (result.savedItems.isNotEmpty()) {
                                     vaultItems = mergeVaultPage(vaultItems, result.savedItems)
                                 }
                                 if (result.isComplete) {
-                                    operationError = "Restored ${result.savedCount} new records from the encrypted backup."
+                                    operationError = if (isLegacyMigration) {
+                                        "Migrated ${result.savedCount} legacy records. Each record was encrypted on this device before it was sent to the new vault."
+                                    } else {
+                                        "Restored ${result.savedCount} new records from the encrypted backup."
+                                    }
                                 } else {
-                                    operationError = "Partial backup restore: ${result.savedCount} of ${result.requestedCount} records were saved. The successful entries have new IDs; do not repeat the entire restore. ${result.failure?.message.orEmpty()}"
+                                    operationError = if (isLegacyMigration) {
+                                        "Partial legacy migration: ${result.savedCount} of ${result.requestedCount} records were encrypted and saved. Reopen the same export to retry; IDs already migrated will be skipped. ${result.failure?.message.orEmpty()}"
+                                    } else {
+                                        "Partial backup restore: ${result.savedCount} of ${result.requestedCount} records were saved. Reopen the backup to retry; existing IDs will be skipped. ${result.failure?.message.orEmpty()}"
+                                    }
                                 }
                             }
                         }
