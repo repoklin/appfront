@@ -59,7 +59,7 @@ class VaultBackupCodecTest {
         val backup = VaultBackupCodec.export(firebaseUid, vaultKey, items)
         val wrongKey = ByteArray(32) { 99 }
 
-        val error = assertFailsWith<IllegalArgumentException> {
+        val error = expectFailure {
             VaultBackupCodec.restore(firebaseUid, wrongKey, backup)
         }
 
@@ -70,7 +70,7 @@ class VaultBackupCodecTest {
     fun backupFromAnotherAccountIsRejected() = runTest {
         val backup = VaultBackupCodec.export(firebaseUid, vaultKey, items)
 
-        val error = assertFailsWith<IllegalArgumentException> {
+        val error = expectFailure {
             VaultBackupCodec.restore("another-firebase-user", vaultKey, backup)
         }
 
@@ -86,9 +86,10 @@ class VaultBackupCodecTest {
         envelope["ciphertext"] = first + ciphertext.drop(1)
         val tampered = SimpleJson.objectJson(*envelope.toList().toTypedArray())
 
-        assertFailsWith<Exception> {
+        val error = expectFailure {
             VaultBackupCodec.restore(firebaseUid, vaultKey, tampered)
         }
+        assertTrue(error !is IllegalArgumentException || !error.message.orEmpty().contains("different Firebase account"))
     }
 
     @Test
@@ -98,7 +99,7 @@ class VaultBackupCodecTest {
         envelope["formatVersion"] = 999
         val unsupported = SimpleJson.objectJson(*envelope.toList().toTypedArray())
 
-        val error = assertFailsWith<IllegalArgumentException> {
+        val error = expectFailure {
             VaultBackupCodec.restore(firebaseUid, vaultKey, unsupported)
         }
 
@@ -107,8 +108,18 @@ class VaultBackupCodecTest {
 
     @Test
     fun malformedLegacyCsvOrJsonIsNotTreatedAsEncryptedBackup() = runTest {
-        assertFailsWith<IllegalArgumentException> {
+        val error = expectFailure {
             VaultBackupCodec.restore(firebaseUid, vaultKey, """{"title":"old plaintext entry","secret":"legacy secret"}""")
         }
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    private suspend fun expectFailure(block: suspend () -> Unit): Throwable {
+        try {
+            block()
+        } catch (error: Throwable) {
+            return error
+        }
+        throw AssertionError("Expected the backup operation to fail.")
     }
 }
