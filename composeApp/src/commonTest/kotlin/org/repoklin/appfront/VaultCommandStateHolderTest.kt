@@ -18,6 +18,23 @@ class VaultCommandStateHolderTest {
     private val key = ByteArray(32) { 6 }
 
     @Test
+    fun loadsNextVaultPageUsingTheAuthenticatedSessionAndOpaqueCursor() = runTest {
+        val repository = FakeVaultRepository().apply {
+            pageResult = Result.success(VaultPage(listOf(item("Second page")), null))
+        }
+        val holder = VaultCommandStateHolder(repository)
+        val cursor = "f".repeat(32)
+
+        val result = holder.loadNextPage(session, key, cursor, limit = 25)
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("Second page"), result.getOrThrow().entries.map { it.title })
+        assertEquals(1, repository.pageCalls)
+        assertEquals(cursor, repository.pageCursor)
+        assertEquals(25, repository.pageLimit)
+    }
+
+    @Test
     fun createReportsSuccessOnlyAfterRepositoryConfirmsPersistence() = runTest {
         val repository = FakeVaultRepository()
         val holder = VaultCommandStateHolder(repository)
@@ -126,6 +143,10 @@ class VaultCommandStateHolderTest {
         var updateResult: Result<VaultItem>? = null
         var deleteResult: Result<Unit>? = null
         var lastUpdatedItem: VaultItem? = null
+        var pageCalls = 0
+        var pageCursor: String? = null
+        var pageLimit: Int? = null
+        var pageResult: Result<VaultPage> = Result.success(VaultPage(emptyList(), null))
 
         override suspend fun loginFirebaseToken(idToken: String): Result<AuthSession> =
             Result.success(AuthSession("owner@example.test", "firebase-owner-1", idToken, "test"))
@@ -155,6 +176,19 @@ class VaultCommandStateHolderTest {
             firebaseUid: String,
             vaultKey: ByteArray
         ): Result<List<VaultItem>> = Result.success(emptyList())
+
+        override suspend fun fetchVaultPage(
+            token: String,
+            firebaseUid: String,
+            vaultKey: ByteArray,
+            limit: Int,
+            cursor: String?
+        ): Result<VaultPage> {
+            pageCalls += 1
+            pageCursor = cursor
+            pageLimit = limit
+            return pageResult
+        }
 
         override suspend fun saveItem(
             token: String,
