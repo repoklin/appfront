@@ -215,9 +215,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                             vaultCommands.loadNextPage(activeSession, activeKey, cursor)
                                 .onSuccess { page ->
                                     if (session?.userId == activeSession.userId && vaultKey === activeKey) {
-                                        val existingIds = vaultItems.mapTo(mutableSetOf()) { it.id }
-                                        val newItems = page.entries.filterNot { it.id in existingIds }
-                                        vaultItems = vaultItems + newItems
+                                        vaultItems = mergeVaultPage(vaultItems, page.entries)
                                         nextVaultCursor = page.nextCursor
                                         isLoadingMore = false
                                     }
