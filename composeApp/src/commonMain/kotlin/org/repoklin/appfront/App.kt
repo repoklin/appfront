@@ -419,7 +419,36 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                 VaultBackupDialog(
                     firebaseUid = activeSession.userId,
                     vaultKey = activeKey,
-                    items = vaultItems,
+                    onLoadAllItems = {
+                        val allItems = mutableListOf<VaultItem>()
+                        val seenIds = mutableSetOf<String>()
+                        var cursor: String? = null
+                        var pageCount = 0
+                        do {
+                            check(session?.userId == activeSession.userId && vaultKey === activeKey) {
+                                "The vault was locked or the account changed while preparing the backup."
+                            }
+                            val page = vaultRepository.fetchVaultPage(
+                                token = activeSession.token,
+                                firebaseUid = activeSession.userId,
+                                vaultKey = activeKey,
+                                limit = 100,
+                                cursor = cursor
+                            ).getOrThrow()
+                            page.entries.forEach { item ->
+                                if (seenIds.add(item.id)) allItems += item
+                            }
+                            cursor = page.nextCursor
+                            pageCount += 1
+                            check(pageCount <= 10_000) {
+                                "The vault returned too many pages to create a safe backup."
+                            }
+                        } while (cursor != null)
+                        check(session?.userId == activeSession.userId && vaultKey === activeKey) {
+                            "The vault was locked or the account changed before backup completion."
+                        }
+                        allItems
+                    },
                     onDismiss = { showBackupDialog = false },
                     onImport = { restored ->
                         if (session?.userId != activeSession.userId || vaultKey !== activeKey) {
@@ -434,7 +463,7 @@ fun App(vaultKeyStorage: VaultKeyStorage, authContext: Any? = null) {
                                         return@launch
                                     }
                                 if (result.savedItems.isNotEmpty()) {
-                                    vaultItems = mergeVaultPage(result.savedItems, vaultItems)
+                                    vaultItems = mergeVaultPage(vaultItems, result.savedItems)
                                 }
                                 if (result.isComplete) {
                                     operationError = "Restored ${result.savedCount} new records from the encrypted backup."
